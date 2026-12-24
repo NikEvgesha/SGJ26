@@ -161,7 +161,7 @@ namespace LittlePlanet.PlanetSystem
         private const string GameKey = "game";
         private const string GameValue = "LittlePlanet.SnowCrew";
         private const string VersionKey = "protocol";
-        private static string ProtocolVersion => "station-12-" + PlanetLayout.Active.Revision;
+        private static string ProtocolVersion => "station-13-" + PlanetLayout.Active.Revision;
         private const string HostKey = "littleplanet_host";
         private const string FullKey = "littleplanet_full";
         private const string MemberCountKey = "littleplanet_members";
@@ -605,6 +605,7 @@ namespace LittlePlanet.PlanetSystem
 
         private void LogJoin(string stage, string data)
         {
+            PlayLog.Event($"steam {stage} host={IsHost} connected={connectedPeers.Count}");
             Debug.Log($"[LittlePlanet.Join] role={(IsHost ? "host" : "guest")} app={appId} wire={ProtocolVersion} stage={stage} seconds={Time.realtimeSinceStartup.ToString("0.000", CultureInfo.InvariantCulture)} {data}");
         }
 

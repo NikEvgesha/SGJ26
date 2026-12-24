@@ -52,6 +52,7 @@ namespace LittlePlanet.PlanetSystem
         static void Move(int index,TMP_Text label)
         {
             var display=displays[index];
+            PlayLog.Event($"display move index={index} size={display.width}x{display.height}");
             var position=Screen.fullScreen ? Vector2Int.zero : new Vector2Int(
                 Mathf.Max(0,(display.width-Screen.width)/2),Mathf.Max(0,(display.height-Screen.height)/2));
             moving=true;
@@ -65,6 +66,7 @@ namespace LittlePlanet.PlanetSystem
             }
             if (op==null)
             {
+                PlayLog.Event("display move failed");
                 moving=false;
                 if (label) label.text="Монитор недоступен";
                 return;

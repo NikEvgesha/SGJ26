@@ -464,7 +464,7 @@ namespace LittlePlanet.PlanetSystem
 
         internal void LoadSurface(int terrain, int mountains)
         {
-            // A new scene already loaded the shared map. Only the ice changes between shifts.
+            // The designed map stays loaded across the entire expedition.
             if (_designedHeights != null) return;
             reliefSeed = terrain;
             highlandMountainSeed = mountains;

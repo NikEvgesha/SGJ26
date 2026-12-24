@@ -281,6 +281,19 @@ namespace LittlePlanet.PlanetSystem
         private void MenuUpdate()
         {
             FrameHome();
+            if (BugReportWindow.Current!=null)
+            {
+                if (Keyboard.current!=null && Keyboard.current.escapeKey.wasPressedThisFrame && !steam.OverlayActive)
+                    BugReportWindow.Current.Close();
+                return;
+            }
+            if (mode==ScreenMode.Home && !Busy() && !steam.OverlayActive &&
+                Keyboard.current!=null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                SetMenuDepth(false);
+                BugReportWindow.Show(canvas,face,()=>SetMenuDepth(true));
+                return;
+            }
             if (mode==ScreenMode.Home) launchInvite.SetActive(steam.LaunchLobby!=0);
             if (steam.InvitationJoinRevision!=inviteRevision)
             {

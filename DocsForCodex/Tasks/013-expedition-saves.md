@@ -12,7 +12,7 @@
 ## Реализация
 
 - В `Assets/Scripts/Surface` за дисплеи отвечает `MonitorChoice.cs`, за сохранение — `WorldSave.cs` и `Expedition.cs`. Данные находятся в `Application.persistentDataPath/Worlds/<ревизия карты>.world`. При замене файла остаётся резервная копия `.bak`. Изменение рельефа, радиуса воды или высадки создаёт другую ревизию.
-- `PlanetSteamSession.cs` задаёт лимит восемь и версию протокола `station-12` с ревизией карты. `SurfaceNetwork.cs` получает вклад каждого игрока через `SurfaceIce.cs`. `ExpeditionLink.cs` рассылает результаты из `ShiftStats.cs`. Интерфейс реализован в `StationMenu.cs`, `StationScene.cs`, `EclipseHud.cs` и `EclipseSurfaceHud.cs`.
+- `PlanetSteamSession.cs` задаёт лимит восемь и версию протокола `station-13` с ревизией карты. `SurfaceNetwork.cs` получает вклад каждого игрока через `SurfaceIce.cs`. `ExpeditionLink.cs` рассылает результаты из `ShiftStats.cs`. Интерфейс реализован в `StationMenu.cs`, `StationScene.cs`, `EclipseHud.cs` и `EclipseSurfaceHud.cs`.
 
 ## Проверка
 

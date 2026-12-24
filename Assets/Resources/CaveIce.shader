@@ -17,6 +17,8 @@ Shader "LittlePlanet/CaveIce"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _Latitude;
+                float3 _LandingPad;
+                float3 _ShuttleForward;
             CBUFFER_END
 
             struct Output
@@ -74,6 +76,16 @@ Shader "LittlePlanet/CaveIce"
                 half3 ambient=lerp(half3(.15,.23,.38),half3(.48,.62,.78),snow);
                 half3 color=albedo*(ambient+.52*daylight*sun.color+1.12*lamp*(1-.86*snow));
                 color+=fresnel*half3(.12,.22,.26)+grain*.018;
+                // Contact shadow attached to the ice, including after a cut under a skid.
+                float3 offset=i.local-_LandingPad;
+                float dist2=dot(offset,offset);
+                if (dist2<5)
+                {
+                    float along=dot(offset,_ShuttleForward);
+                    float d=dist2-.64*along*along;
+                    half shade=saturate(1-d*.65);
+                    color*=1-half3(.55,.48,.39)*shade*shade;
+                }
                 return half4(color,1);
             }
             ENDHLSL

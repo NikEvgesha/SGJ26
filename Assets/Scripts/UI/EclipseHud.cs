@@ -399,6 +399,7 @@ namespace LittlePlanet.UI
 
         private void OnDestroy()
         {
+            if (flightSky!=null) Destroy(flightSky);
             if (planet!=null)
             {
                 planet.MenuOpen=false;

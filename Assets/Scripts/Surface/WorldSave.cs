@@ -98,6 +98,7 @@ namespace LittlePlanet.PlanetSystem
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException or UnauthorizedAccessException or ArgumentException)
             {
+                PlayLog.Event("save read failed "+ex.GetType().Name);
                 Debug.LogWarning($"Не удалось прочитать мир {path}. {ex.Message}");
                 return null;
             }

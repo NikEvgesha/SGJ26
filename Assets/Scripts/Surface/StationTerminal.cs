@@ -48,6 +48,7 @@ namespace LittlePlanet.PlanetSystem
             playerView.Hide();
             focused=false;
             terminalActive=true;
+            PlayLog.Event("terminal opened");
             closingTerminal=false;
             zoom=0;
             footHud.gameObject.SetActive(false);
@@ -59,6 +60,7 @@ namespace LittlePlanet.PlanetSystem
         private void CloseTerminal()
         {
             closingTerminal=true;
+            PlayLog.Event("terminal closed");
             shopTabs=null;
             offers=null;
             terminalSign.gameObject.SetActive(true);

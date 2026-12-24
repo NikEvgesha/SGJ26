@@ -14,6 +14,8 @@ namespace LittlePlanet.PlanetSystem
         private readonly Dictionary<ulong,SurfaceGear> suits=new();
         private readonly List<ulong> gone=new();
         private float nextSend;
+        private float nextSample;
+        private int sent,received,rejected,failed;
         internal IEnumerable<ulong> Players => poses.Keys;
         internal int Count => link.PlayerCount;
 
@@ -61,7 +63,14 @@ namespace LittlePlanet.PlanetSystem
             WritePlayer(link.LocalPeerId,(eye,yaw,crouch));
             if (link.IsHost)
                 foreach (var pair in poses) WritePlayer(pair.Key,pair.Value);
-            link.Send(stream.ToArray(),false);
+            if (link.Send(stream.ToArray(),false)) sent++;
+            else failed++;
+            if (Time.unscaledTime>=nextSample)
+            {
+                nextSample=Time.unscaledTime+5;
+                PlayLog.Event($"hub pos={eye:F1} poses={poses.Count} sent={sent} lostSend={failed} received={received} rejected={rejected} aboard={link.PassengerCount}");
+                sent=received=rejected=failed=0;
+            }
         }
 
         private bool Connected(ulong id)
@@ -82,8 +91,12 @@ namespace LittlePlanet.PlanetSystem
                 Vector3 p=new(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
                 float yaw=reader.ReadSingle(), crouch=reader.ReadByte()/255f;
                 if (link.IsHost && id!=sender || id==link.LocalPeerId) continue;
-                if (Mathf.Abs(p.x)<=7.11f && Mathf.Abs(p.z)<=5.31f && p.y>=1.2f && p.y<=2.2f && Mathf.Abs(yaw)<=360)
+                if (StationView.WithinDeck(p) && p.y>=1.2f && p.y<=2.2f && Mathf.Abs(yaw)<=360)
+                {
                     poses[id]=(p,yaw,crouch);
+                    received++;
+                }
+                else if (++rejected==1) PlayLog.Event($"hub rejected pos={p:F2} yaw={yaw:0}");
             }
         }
 

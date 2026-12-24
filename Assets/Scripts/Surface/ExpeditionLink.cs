@@ -26,12 +26,19 @@ namespace LittlePlanet.PlanetSystem
     // A snapshot sent before the guest has subscribed would otherwise be lost.
     internal sealed class ExpeditionLink : ISurfaceLink, IDisposable
     {
-        private const byte State=80, Loaded=81, Return=82, Data=83, Board=84, Globe=85, Purchase=86;
+        private const byte State=80, Loaded=81, Return=82, Data=83, Board=84, Globe=85, Purchase=86,
+            Ice=87, Landed=88;
         internal CrewResearch Lab { get; private set; }=new();
         internal ShiftStats Stats { get; private set; }=new();
         internal event Action Purchased;
         private readonly ISurfaceLink transport;
         private readonly HashSet<ulong> ready=new();
+        private readonly HashSet<ulong> landed=new();
+        private bool localLanded;
+        internal uint Visit => visit;
+        internal bool Running { get; private set; }
+        internal int LandingCount => Leader ? landed.Count+(localLanded ? 1 : 0) : reportedVotes;
+        internal event Action<uint,byte[]> IceReceived;
         private readonly HashSet<ulong> sentGlobe=new();
         internal byte[] GlobeMap { get; set; }
         private readonly HashSet<ulong> passengers=new();
@@ -71,8 +78,8 @@ namespace LittlePlanet.PlanetSystem
         internal bool Leader => LobbyId==0 || IsHost;
         internal int Shift { get; private set; }
         internal int Duration { get; set; }=30;
-        internal float Remaining => Target==Stage.Planet ?
-            (float)Math.Max(0,deadline-clock()) : 0;
+        internal float Remaining => Target!=Stage.Planet ? 0 :
+            Running ? (float)Math.Max(0,deadline-clock()) : Duration;
 
         internal ExpeditionLink(ISurfaceLink transport,Func<double> clock)
         {
@@ -123,6 +130,8 @@ namespace LittlePlanet.PlanetSystem
             }
             visit=serial;
             ready.Clear();
+            landed.Clear();
+            localLanded=Running=false;
             passengers.Clear();
             Aboard=false;
             returnVotes.Clear();
@@ -136,7 +145,16 @@ namespace LittlePlanet.PlanetSystem
         {
             if (arrived) return;
             arrived=true;
-            if (Leader && Target==Stage.Planet) deadline=clock()+Duration;
+            nextStatus=0;
+        }
+
+        // Loaded means the receiver exists. Landed means the actual spawn
+        // colliders are ready, including the last edits from the previous shift.
+        internal void ConfirmLanding()
+        {
+            if (!arrived || Target!=Stage.Planet || localLanded) return;
+            localLanded=true;
+            PlayLog.Event($"landing ready shift={Shift}");
             nextStatus=0;
         }
 
@@ -144,6 +162,7 @@ namespace LittlePlanet.PlanetSystem
         {
             if (Target!=Stage.End || ReturnRequested) return;
             ReturnRequested=true;
+            PlayLog.Event("return requested");
             nextStatus=0;
             if (Leader && PlayerCount==1) Go(Stage.Hub);
         }
@@ -153,6 +172,7 @@ namespace LittlePlanet.PlanetSystem
             if (!arrived || Target!=Stage.Hub || Aboard==value) return false;
             if (value && !StationView.AtHatch(position)) return false;
             Aboard=value;
+            PlayLog.Event("shuttle aboard="+value);
             boardingPoint=position;
             if (value) passengers.Add(LocalPeerId);
             else passengers.Remove(LocalPeerId);
@@ -182,6 +202,7 @@ namespace LittlePlanet.PlanetSystem
         {
             if (!CanPurchase(item) || !Lab.Buy(item,expectedLevel)) return false;
             if (item==Research.Duration) Duration+=CrewResearch.ExtraSeconds;
+            PlayLog.Event($"upgrade={item} level={Lab.Level(item)} balance={Lab.Science}");
             Purchased?.Invoke();
             nextStatus=0;
             return true;
@@ -191,11 +212,23 @@ namespace LittlePlanet.PlanetSystem
         {
             CheckLobby();
             if (!arrived || Target==Stage.Menu) return;
-            if (Leader && Target==Stage.Planet && Remaining<=0)
+            if (Leader && Target==Stage.Planet && !Running)
+            {
+                if (landed.RemoveWhere(id=>!Connected(id))>0) nextStatus=0;
+                if (localLanded && LandingCount==PlayerCount)
+                {
+                    deadline=clock()+Duration;
+                    Running=true;
+                    nextStatus=0;
+                    PlayLog.Event($"shift start shift={Shift} crew={PlayerCount}");
+                }
+            }
+            if (Leader && Target==Stage.Planet && Running && Remaining<=0)
             {
                 if (surface!=null) Lab.Settle(surface);
                 Stats.Settle(Lab.BaseReward+Lab.BonusReward);
                 Target=Stage.End;
+                Running=false;
                 nextStatus=0;
             }
             if (LobbyId==0) return;
@@ -216,7 +249,8 @@ namespace LittlePlanet.PlanetSystem
             if (clock()<nextStatus) return;
             nextStatus=clock()+.5;
             if (IsHost) transport.Send(Packet(State),true);
-            else transport.Send(Packet(Aboard ? Board : ReturnRequested ? Return : Loaded),true);
+            else transport.Send(Packet(Aboard ? Board : ReturnRequested ? Return :
+                Target==Stage.Planet && localLanded ? Landed : Loaded),true);
         }
 
         private bool DepartedPassenger(ulong id) => id!=LocalPeerId && !Connected(id);
@@ -247,7 +281,7 @@ namespace LittlePlanet.PlanetSystem
             }
         }
 
-        private bool Connected(ulong id)
+        internal bool Connected(ulong id)
         {
             foreach (ulong peer in transport.ConnectedPeers) if (peer==id) return true;
             return false;
@@ -265,8 +299,9 @@ namespace LittlePlanet.PlanetSystem
                 w.Write(Shift);
                 w.Write(Remaining);
                 w.Write(Duration);
-                w.Write((byte)ReturnCount);
+                w.Write((byte)(Target==Stage.Planet ? LandingCount : ReturnCount));
                 w.Write((byte)PlayerCount);
+                if (Target==Stage.Planet) w.Write(Running);
                 Lab.Write(w,Target==Stage.End);
                 if (Target is Stage.Planet or Stage.End) Stats.Write(w);
                 if (Target==Stage.Hub)
@@ -301,6 +336,13 @@ namespace LittlePlanet.PlanetSystem
                 int duration=r.ReadInt32();
                 int votes=r.ReadByte(),players=r.ReadByte();
                 int passengerBytes=packet.Length-20-CrewResearch.Bytes(stage==Stage.End);
+                bool running=false;
+                if (stage==Stage.Planet)
+                {
+                    if (passengerBytes<1) return;
+                    passengerBytes--;
+                    running=r.ReadBoolean();
+                }
                 if (stage==Stage.Hub) passengerBytes-=3*sizeof(float);
                 int rows=0;
                 if (stage is Stage.Planet or Stage.End)
@@ -336,6 +378,7 @@ namespace LittlePlanet.PlanetSystem
                 Duration=duration;
                 reportedVotes=votes;
                 reportedPlayers=players;
+                Running=running;
                 passengers.Clear();
                 for (int i=0;i<passengerBytes;i+=8)
                 {
@@ -346,6 +389,13 @@ namespace LittlePlanet.PlanetSystem
                 if (Aboard) passengers.Add(LocalPeerId);
                 deadline=clock()+time;
                 ready.Add(sender);
+                return;
+            }
+            // A reliable stream spans the hub and all its shifts. Don't lose
+            // ice queued just before a visit change. Poses stay visit-scoped.
+            if (type==Ice && !IsHost && Target!=Stage.Menu && serial<=visit && packet.Length>5)
+            {
+                IceReceived?.Invoke(serial,r.ReadBytes(packet.Length-5));
                 return;
             }
             if (!arrived || serial!=visit) return;
@@ -369,9 +419,10 @@ namespace LittlePlanet.PlanetSystem
                 PeerArrived(sender);
                 if (passengers.Add(sender)) nextStatus=0;
             }
-            else if ((type==Loaded || type==Return) && IsHost && packet.Length==5)
+            else if ((type==Loaded || type==Return || type==Landed) && IsHost && packet.Length==5)
             {
                 PeerArrived(sender);
+                if (type==Landed && Target==Stage.Planet && landed.Add(sender)) nextStatus=0;
                 if (type==Loaded && Target==Stage.Hub && passengers.Remove(sender)) nextStatus=0;
                 if (type==Return && Target==Stage.End && returnVotes.Add(sender)) nextStatus=0;
             }
@@ -381,6 +432,9 @@ namespace LittlePlanet.PlanetSystem
 
         internal bool CanStreamIce(ulong peer) =>
             transport is not PlanetSteamSession steam || steam.CanStreamIce(peer);
+
+        internal bool SendIce(ulong peer,byte[] packet) =>
+            IsHost && arrived && ready.Contains(peer) && transport.SendTo(peer,Packet(Ice,packet),true);
 
         public bool Send(byte[] packet,bool reliable) =>
             arrived && ready.Count>0 && transport.Send(Packet(Data,packet),reliable);

@@ -21,13 +21,33 @@ namespace LittlePlanet.UI
         private int displayedTime=-1;
         private Expedition run;
 
+        internal void BeginShift()
+        {
+            if (endScreen==null) return; // First landing precedes the HUD's Start.
+            Close();
+            endScreen.SetActive(false);
+            foreach (Transform child in endScreen.transform) Destroy(child.gameObject);
+            lastVotes=lastPlayers=displayedTime=lastDecimetres=-1;
+            shownIce=-1;
+            countdown.enabled=true;
+            brushHint=null;
+            waterTarget=null;
+            if (scannerHint!=null)
+            {
+                Destroy(scannerHint.gameObject);
+                Destroy(waterPin.gameObject);
+                scannerHint=null;
+            }
+            MakeScannerHud();
+        }
+
         private void MakeSurfaceHud()
         {
             surface=planet.GetComponent<SurfaceSession>();
             run=Expedition.Current;
             var steam=surface.Steam;
             crewStatus=Label(root,TopRight,-304,-74,470,22,"",TextAlignmentOptions.Right,3);
-            countdown=Label(root,new(.5f,1),0,-74,430,27,"",TextAlignmentOptions.Center,4);
+            countdown=Label(root,new(.5f,1),0,-74,830,27,"",TextAlignmentOptions.Center,4);
             reticle=Glyph(root,EclipseGlyph.Shape.Dot,0,0,34,34,Color.white);
             reticle.rectTransform.localScale=Vector3.one*1.35f;
             personalIce=Label(root,TopLeft,285,-138,438,21,"",TextAlignmentOptions.Left,2);
@@ -56,7 +76,8 @@ namespace LittlePlanet.UI
                 });
             }
             ActionButton(panel,"Продолжить",0,-94,476,Close);
-            ActionButton(panel,"Настройки",0,-154,476,ToggleSettings);
+            ActionButton(panel,"Настройки",-122,-154,232,ToggleSettings);
+            ActionButton(panel,"Завести баг",122,-154,232,()=>BugReportWindow.Show(root,font));
             ActionButton(panel,"В главное меню",0,-214,476,run.Leave);
             Label(panel,Middle,0,-270,520,16,run.Link.Leader
                 ? "При выходе текущая смена не сохранится" : "Мир сохраняется у хоста");
@@ -174,6 +195,20 @@ namespace LittlePlanet.UI
 
         private void SurfaceKeys()
         {
+            if (InFlight)
+            {
+                if (!LandingAllowed || surface.Steam.OverlayActive ||
+                    !InputCompat.WasKeyPressedThisFrame(KeyCode.Escape)) return;
+                CloseFlight();
+            }
+            if (BugReportWindow.Current!=null)
+            {
+                if (!surface.Steam.OverlayActive && InputCompat.WasKeyPressedThisFrame(KeyCode.Escape))
+                    BugReportWindow.Current.Close();
+                return;
+            }
+            if (!surface.Steam.OverlayActive && run.Link.Target==Stage.End && InputCompat.WasKeyPressedThisFrame(KeyCode.Escape))
+                BugReportWindow.Show(root,font);
             if (surface.Steam.OverlayActive || run.Link.Target!=Stage.Planet) return;
             if (InputCompat.WasKeyPressedThisFrame(KeyCode.Tab)) ToggleSettings();
             if (scannerHint!=null && Application.isFocused && !planet.MenuOpen && surface.Ready &&
@@ -203,6 +238,7 @@ namespace LittlePlanet.UI
                     MakeResults();
                     endScreen.SetActive(true);
                     endScreen.transform.SetAsLastSibling();
+                    if (BugReportWindow.Current!=null) BugReportWindow.Current.transform.SetAsLastSibling();
                     Cursor.lockState=CursorLockMode.None;
                     Cursor.visible=true;
                 }
@@ -231,14 +267,21 @@ namespace LittlePlanet.UI
             int seconds=Mathf.CeilToInt(run.Link.Remaining);
             heldTool.text=!run.Link.Lab.HasLance ? "ГОРЕЛКА" :
                 surface.UsingLance ? "2   ТЕРМОЛУЧ      ·      1   горелка" : "1   ГОРЕЛКА      ·      2   термолуч";
-            if (seconds!=displayedTime)
+            if (!surface.Ready)
+            {
+                displayedTime=-1;
+                countdown.color=Silver;
+                countdown.text=run.Link.Running ? "Синхронизация планеты…" :
+                    $"Высадка   ·   Готовы {run.Link.LandingCount}/{run.Link.PlayerCount}";
+            }
+            else if (seconds!=displayedTime)
             {
                 displayedTime=seconds;
                 countdown.text=$"СМЕНА  {run.Link.Shift:00}     {seconds/60:00}:{seconds%60:00}";
                 countdown.color=seconds<=5 ? new Color(1,.72f,.41f) : Silver;
             }
             var steam=surface.Steam;
-            reticle.enabled=!planet.MenuOpen;
+            reticle.enabled=surface.Ready && !planet.MenuOpen;
             reticle.color=surface.Firing ? new Color(1,.64f,.18f) : surface.CanHeat ? Color.white : Muted;
             if (Time.unscaledTime<nextRefresh) return;
             nextRefresh=Time.unscaledTime+.25f;

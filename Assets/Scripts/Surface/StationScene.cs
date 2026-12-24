@@ -44,6 +44,7 @@ namespace LittlePlanet.PlanetSystem
             view=new StationView(transform,mainMenu);
             var ui=new GameObject("Orbit",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             canvas=(RectTransform)ui.transform;
+            if (!mainMenu) canvas.SetParent(transform,false);
             ui.GetComponent<Canvas>().renderMode=RenderMode.ScreenSpaceOverlay;
             var scaler=ui.GetComponent<CanvasScaler>();
             scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -61,15 +62,40 @@ namespace LittlePlanet.PlanetSystem
             }
             else
             {
-                crew=new StationCrew(link,transform);
                 playerView=new PlayerView(transform,view.Camera,true);
-                int slot=steam.SpawnSlot;
-                deckEye=new Vector3(((slot+1)/2)*(slot%2==0 ? 1.15f : -1.15f),StationView.EyeHeight,-5.15f);
-                PlaceDeckCamera();
-                ShowProgress(link.Progress);
                 DeckHud();
-                run.Arrive(Stage.Hub);
+                EnterHub();
             }
+        }
+
+        private void OnEnable()
+        {
+            if (!mainMenu && view!=null) EnterHub();
+        }
+
+        private void OnDisable()
+        {
+            crew?.Dispose();
+            crew=null;
+        }
+
+        private void EnterHub()
+        {
+            crew=new StationCrew(link,transform);
+            int slot=steam.SpawnSlot;
+            deckEye=new Vector3(((slot+1)/2)*(slot%2==0 ? 1.15f : -1.15f),StationView.EyeHeight,-5.15f);
+            pitch=-10;
+            yaw=deckCrouch=jumpHeight=jumpSpeed=0;
+            focused=false;
+            lastCount=lastRange=lastSeats=lastTotal=-1;
+            ClearPage();
+            boarding.gameObject.SetActive(false);
+            footHud.gameObject.SetActive(true);
+            view.Camera.fieldOfView=Expedition.Fov;
+            PlaceDeckCamera();
+            ShowProgress(link.Progress);
+            AnnounceWater();
+            run.Arrive(Stage.Hub);
         }
 
         private static RectTransform Box(Transform parent,string name,float x,float y,float width,float height,
@@ -176,6 +202,10 @@ namespace LittlePlanet.PlanetSystem
             Caption(footHud,"Shift   бег      Ctrl   присесть      Пробел   прыжок",264,42,420,16,Ice,TextAlignmentOptions.Left,Vector2.zero);
             BoardingPanel();
             TerminalSign();
+        }
+
+        private void AnnounceWater()
+        {
             if (link.Progress.HasWater && !run.WaterAnnounced)
             {
                 run.WaterAnnounced=true;
@@ -217,7 +247,8 @@ namespace LittlePlanet.PlanetSystem
                     run.SaveWorld();
                     notice.text=run.SaveMessage;
                 });
-            Choice("В главное меню",0,-253,464,run.Leave);
+            Choice("Завести баг",-120,-236,224,()=>BugReportWindow.Show(canvas,face));
+            Choice("В главное меню",120,-236,224,run.Leave);
             notice.text=link.Leader ? run.SaveMessage ?? "Автосохранение после смены и покупок" : "Мир сохраняется у хоста";
         }
 
@@ -231,7 +262,18 @@ namespace LittlePlanet.PlanetSystem
         private void Walk()
         {
             if (link.Target!=Stage.Hub) return;
+            if (run.InFlight)
+            {
+                crew.Tick(deckEye,yaw,deckCrouch);
+                return;
+            }
             var keys=Keyboard.current;
+            if (BugReportWindow.Current!=null)
+            {
+                if (keys!=null && keys.escapeKey.wasPressedThisFrame && !steam.OverlayActive) BugReportWindow.Current.Close();
+                crew.Tick(deckEye,yaw,deckCrouch);
+                return;
+            }
             if (terminalActive)
             {
                 TerminalUpdate(keys);
@@ -340,7 +382,6 @@ namespace LittlePlanet.PlanetSystem
 
         private void OnDestroy()
         {
-            crew?.Dispose();
             playerView?.Dispose();
             view?.Dispose();
             if (face!=null)

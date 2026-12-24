@@ -11,6 +11,10 @@ namespace LittlePlanet.PlanetSystem
         private readonly Queue<int> inspectQueue=new();
         private readonly Dictionary<(Vector3,Vector3),(int id,int start,int stride)> sides=new();
         private readonly List<(int id,int xy,int bottom,int top)> island=new();
+        // One bit per loose layer. Group runs by column before changing the field:
+        // a hollow piece can cross the same column several times in any order.
+        private readonly Dictionary<(int id,int xy),int> loose=new();
+        private readonly List<(int id,int xy,int mask)> blocked=new();
         private int pass;
 
         private void Inspect(int id)
@@ -35,7 +39,18 @@ namespace LittlePlanet.PlanetSystem
         // many blocks as necessary, so a cut at a seam cannot split a bridge.
         internal void Settle(SurfacePose local,Dictionary<ulong,SurfacePose> others,HashSet<int> moved)
         {
-            if (inspectQueue.Count==0) return;
+            if (inspectQueue.Count==0 && blocked.Count==0) return;
+            // A pile may now touch a fragment that was waiting for a player
+            // to move. Keep it loose, but never put back ice melted meanwhile.
+            foreach (var (id,xy,mask) in blocked)
+            {
+                var field=edits[id].field;
+                int remaining=mask;
+                for (int z=1;z<=Cells;z++)
+                    if (field[xy+z*Slab]<=0) remaining&=~(1<<z);
+                if (remaining!=0) loose[(id,xy)]=remaining;
+            }
+            blocked.Clear();
             pass++;
             int budget=Math.Min(8,inspectQueue.Count);
             double until=Time.realtimeSinceStartupAsDouble+.0015;
@@ -51,25 +66,30 @@ namespace LittlePlanet.PlanetSystem
                     if (field[k]<=0 || field[k-Slab]>0) continue;
                     island.Clear();
                     if (Visit(id,xy,k/Slab) || island.Count==0 || Supported()) continue;
-                    int drop=Clearance();
-                    if (drop==0) continue;
-                    if (Occupied(drop,local,others)) { Inspect(id); continue; }
                     foreach (var run in island)
                     {
-                        var density=edits[run.id].field;
-                        for (int z=run.bottom;z<=run.top;z++)
-                        {
-                            int from=run.xy+z*Slab, to=from-drop*Slab;
-                            density[to]=Math.Min(density[from],intact[to]);
-                            density[from]=(short)-intact[Slab];
-                        }
-                        Schedule(run.id);
-                        Inspect(run.id);
-                        moved.Add(run.id);
+                        var key=(run.id,run.xy);
+                        loose.TryGetValue(key,out int mask);
+                        loose[key]=mask | ((2<<run.top)-(1<<run.bottom));
                     }
                 }
                 if (Time.realtimeSinceStartupAsDouble>=until) break;
             }
+            // Discover first. Landing on a ridge must not turn the rest of the
+            // detached ice into a supported roof halfway through this pass.
+            foreach (var entry in loose)
+            {
+                var (id,xy)=entry.Key;
+                if (!CompactColumn(id,xy,entry.Value,local,others))
+                {
+                    blocked.Add((id,xy,entry.Value));
+                    continue;
+                }
+                Schedule(id);
+                Inspect(id);
+                moved.Add(id);
+            }
+            loose.Clear();
         }
 
         // True means a guaranteed support. The second half of visited stores
@@ -124,34 +144,42 @@ namespace LittlePlanet.PlanetSystem
             return false;
         }
 
-        private int Clearance()
+        // Pack toward the bed along this column's own radial axis. A fixed
+        // layer starts a new pile, so material never falls through a cave roof.
+        private bool CompactColumn(int id,int xy,int looseMask,SurfacePose local,
+            Dictionary<ulong,SurfacePose> others)
         {
-            int drop=Cells;
-            foreach (var run in island)
+            var field=edits[id].field;
+            var points=Grid(id).points;
+            Span<int> targets=stackalloc int[Cells+1];
+            int next=1;
+            for (int z=1;z<=Cells;z++)
             {
-                var field=edits[run.id].field;
-                int z=run.bottom-1;
-                while (z>0 && field[run.xy+z*Slab]<=0) z--;
-                drop=Math.Min(drop,run.bottom-z-1);
-            }
-            return drop;
-        }
-
-        private bool Occupied(int drop,SurfacePose local,Dictionary<ulong,SurfacePose> others)
-        {
-            // Defer a landing over a player. Test the final body of the ice,
-            // not just its surface, since physics queries can miss an overlap.
-            foreach (var run in island)
-            {
-                var points=Grid(run.id).points;
-                for (int z=run.bottom-drop;z<=run.top-drop;z++)
+                if ((looseMask & (1<<z))==0)
                 {
-                    var p=points[run.xy+z*Slab];
-                    if (Inside(p,local)) return true;
-                    foreach (var pose in others.Values) if (Inside(p,pose)) return true;
+                    if (field[xy+z*Slab]>0) next=z+1;
+                    continue;
                 }
+                int to=xy+next++*Slab;
+                var point=points[to];
+                if (Inside(point,local)) return false;
+                foreach (var pose in others.Values) if (Inside(point,pose)) return false;
+                targets[z]=to;
             }
-            return false;
+
+            // Move bottom-up so a source can safely become a later destination.
+            for (int z=1;z<=Cells;z++)
+            {
+                if ((looseMask & (1<<z))==0) continue;
+                int from=xy+z*Slab, to=targets[z];
+                if (from==to) continue;
+                field[to]=Math.Min(field[from],intact[to]);
+                // Mirror the density in the air sample below the bed. The zero
+                // crossing then sits on the terrain even for a thin, warm flake.
+                if (to==xy+Slab) field[xy]=(short)-field[to];
+                field[from]=(short)-intact[Slab];
+            }
+            return true;
         }
 
         private static bool Inside(Vector3 p,SurfacePose pose)

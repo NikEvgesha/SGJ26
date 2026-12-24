@@ -13,6 +13,7 @@ namespace LittlePlanet.PlanetSystem
         internal PlanetSteamSession Steam { get; private set; }
         internal ExpeditionLink Link { get; private set; }
         internal bool Loading { get; private set; }
+        internal bool InFlight => session!=null && session.InFlight;
         internal bool ThirdPerson { get; set; }
         internal bool WaterAnnounced { get; set; }
         internal static float Sensitivity => PlayerPrefs.GetFloat("LookSpeed",1);
@@ -28,6 +29,7 @@ namespace LittlePlanet.PlanetSystem
         internal string SaveMessage { get; private set; }
         internal bool SaveFailed { get; private set; }
         private Planet surface;
+        private SurfaceSession session;
         private int seconds=30;
 
         internal static Expedition Open(int duration=30)
@@ -46,15 +48,11 @@ namespace LittlePlanet.PlanetSystem
             run.Link.Purchased+=run.SaveWorld;
             run.seconds=Mathf.Clamp(duration,1,86400);
             run.Link.Duration=run.seconds;
+            root.AddComponent<BugReports>();
             return run;
         }
 
-        private static string SceneFor(Stage stage) => stage switch
-        {
-            Stage.Menu=>"MainMenu",
-            Stage.Hub=>"OrbitalHub",
-            _=>"SampleScene"
-        };
+        private static string SceneFor(Stage stage) => stage==Stage.Menu ? "MainMenu" : "SampleScene";
 
         private void UpdateFrameLimit()
         {
@@ -83,14 +81,21 @@ namespace LittlePlanet.PlanetSystem
                 Link.Progress=new PlanetProgress(surface.Ice.Volume.GlobalMeltFraction,
                     surface.Atmosphere,surface.BiomassKg);
                 SaveIce();
+                PlayLog.Event($"shift end melted={Link.Progress.Melted:0.00000} science={Link.Lab.Science}");
                 SaveWorld();
             }
             if (Loading) return;
             var target=Link.Target;
             string scene=SceneFor(target);
-            if (SceneManager.GetActiveScene().name==scene) return;
+            if (SceneManager.GetActiveScene().name==scene)
+            {
+                if (session!=null && target!=Stage.Menu) session.Present(target);
+                return;
+            }
             if (target==Stage.Menu)
             {
+                session=null;
+                surface=null;
                 ownsWorld=false;
                 ThirdPerson=false;
                 WaterAnnounced=false;
@@ -109,22 +114,25 @@ namespace LittlePlanet.PlanetSystem
                     world=PendingWorld.Ice;
                     WaterAnnounced=Link.Progress.HasWater;
                     SaveMessage="Мир загружен";
+                    PlayLog.Event($"save loaded shift={Link.Shift}");
                 }
                 PendingWorld=null;
             }
             Steam.SetPublicDiscovery(false);
             Loading=true;
+            PlayLog.Event("loading "+scene);
             Cursor.lockState=CursorLockMode.None;
             Cursor.visible=true;
             SceneManager.LoadSceneAsync(scene).completed+=_=>{
                 Loading=false;
+                PlayLog.Event("loaded "+scene);
                 UiInputRuntime.EnsureEventSystem();
             };
         }
 
         internal void Arrive(Stage scene)
         {
-            if (SceneFor(scene)==SceneFor(Link.Target)) Link.Arrive();
+            if (scene==Link.Target || scene==Stage.Planet && Link.Target==Stage.End) Link.Arrive();
         }
 
         internal void Leave()
@@ -141,12 +149,14 @@ namespace LittlePlanet.PlanetSystem
             try
             {
                 WorldSave.Store(Link,world);
+                PlayLog.Event($"saved shift={Link.Shift} bytes={world?.Length??0}");
                 SaveFailed=false;
                 SaveMessage="Мир сохранён   ·   "+System.DateTime.Now.ToString("HH:mm");
             }
             catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException or System.NotSupportedException)
             {
                 SaveFailed=true;
+                PlayLog.Event("save failed "+ex.GetType().Name);
                 SaveMessage="Не удалось сохранить мир. Проверь место на диске.";
                 Debug.LogWarning(SaveMessage+" "+ex.Message);
             }
@@ -166,9 +176,10 @@ namespace LittlePlanet.PlanetSystem
             world=stream.ToArray();
         }
 
-        internal void Land(Planet planet)
+        internal void Attach(Planet planet,SurfaceSession surfaceSession)
         {
             surface=planet;
+            session=surfaceSession;
             if (Link.Leader && world!=null)
             {
                 using var stream=new MemoryStream(world,false);
@@ -179,12 +190,11 @@ namespace LittlePlanet.PlanetSystem
                 var volume=planet.Ice.Volume;
                 volume.Removed=r.ReadDouble();
                 while (stream.Position<stream.Length) volume.ReadBlock(r,true);
-                volume.Flush();
+                // Density data can be streamed immediately. Restore meshes in
+                // small slices while the crew is still aboard the station.
+                session.Restoring=true;
                 planet.SetEquatorMelt(volume.MeltFraction);
-                world=null;
             }
-            Link.Lab.Begin(planet);
-            Arrive(Stage.Planet);
         }
 
         private void OnDestroy()

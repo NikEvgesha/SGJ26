@@ -82,3 +82,7 @@ crashlytics-build.properties
 credentials.json
 Assets/Resources/credentials.json
 Assets/Resources/credentials.json.meta
+/Assets/Resources/BugReportEndpoint.txt
+/Assets/Resources/BugReportEndpoint.txt.meta
+/Assets/StreamingAssets/BugReportEndpoint.txt
+/Assets/StreamingAssets/BugReportEndpoint.txt.meta

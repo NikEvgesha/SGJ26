@@ -36,11 +36,13 @@ namespace LittlePlanet.UI
             if (planet.Ice.FindWater(surface.Feet,radius,out var point))
             {
                 waterTarget=point;
+                PlayLog.Event($"scan radius={radius:0} found=true");
                 Notice("Обнаружена вода");
             }
             else
             {
                 waterTarget=null;
+                PlayLog.Event($"scan radius={radius:0} found=false");
                 Notice($"В радиусе {radius:0} м воды нет");
             }
         }

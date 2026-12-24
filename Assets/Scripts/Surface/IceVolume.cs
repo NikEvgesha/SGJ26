@@ -72,6 +72,11 @@ namespace LittlePlanet.PlanetSystem
         internal float GlobalMeltFraction => Mathf.Clamp01((float)(removed/totalVolume));
         internal IEnumerable<int> Modified => edits.Keys;
         internal int BlockCount => blocks.Length;
+        internal void PlaceShuttleShadow(Vector3 position,Vector3 forward)
+        {
+            material.SetVector("_LandingPad",position);
+            material.SetVector("_ShuttleForward",forward);
+        }
         internal float TileDistanceSquared(int index,Vector3 position) => bounds[index].SqrDistance(position);
 
         private struct Column
@@ -418,6 +423,17 @@ namespace LittlePlanet.PlanetSystem
         }
 
         // Host physics is authoritative for everyone, even outside the camera.
+        internal bool RestoreMeshes(double deadline)
+        {
+            while (dirty.Count>0)
+            {
+                Rebuild(dirty.Dequeue());
+                if (Time.realtimeSinceStartupAsDouble>=deadline) break;
+            }
+            PublishChanges();
+            return dirty.Count==0;
+        }
+
         internal void Flush()
         {
             while (dirty.Count>0) Rebuild(dirty.Dequeue());
