@@ -13,6 +13,9 @@ namespace LittlePlanet.RuntimeInput
     public static class UiInputRuntime
     {
         private static readonly List<RaycastResult> PointerRaycastResults = new(32);
+        private static readonly List<CanvasGroup> PointerGroups = new(4);
+        private static PointerEventData pointerEventData;
+        private static EventSystem pointerEventSystem;
 
 #if ENABLE_INPUT_SYSTEM
         private static InputActionReference pointReference;
@@ -73,10 +76,13 @@ namespace LittlePlanet.RuntimeInput
                 return false;
             }
 
-            var pointerEventData = new PointerEventData(eventSystem)
+            if (pointerEventSystem != eventSystem)
             {
-                position = InputCompat.GetMousePosition()
-            };
+                pointerEventSystem = eventSystem;
+                pointerEventData = new PointerEventData(eventSystem);
+            }
+            pointerEventData.Reset();
+            pointerEventData.position = InputCompat.GetMousePosition();
 
             PointerRaycastResults.Clear();
             eventSystem.RaycastAll(pointerEventData, PointerRaycastResults);
@@ -137,10 +143,10 @@ namespace LittlePlanet.RuntimeInput
 
         private static bool IsBlockedByCanvasGroup(Transform target)
         {
-            var canvasGroups = target.GetComponentsInParent<CanvasGroup>(includeInactive: true);
-            for (var i = 0; i < canvasGroups.Length; i++)
+            target.GetComponentsInParent(true, PointerGroups);
+            for (var i = 0; i < PointerGroups.Count; i++)
             {
-                var group = canvasGroups[i];
+                var group = PointerGroups[i];
                 if (group != null && !group.blocksRaycasts)
                 {
                     return true;

@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object=UnityEngine.Object;
+
+namespace LittlePlanet.PlanetSystem
+{
+    // Each triangle of the original hex/pentagon fan is partitioned into three
+    // quadrilaterals. Extruding those quads makes a hexahedral grid that follows
+    // the curved terrain, including the poles. No overlapping per-tile walls.
+    internal sealed class IceVolume : IDisposable
+    {
+        internal const int Cells=14, Width=Cells+1, Layers=Cells+2;
+        private const int Slab=Width*Width, Samples=Slab*Layers;
+        private const int PageSize=512;
+        private const float Units=4096;
+        internal static readonly int Mask=LayerMask.GetMask("SurfaceIce");
+        private readonly Planet planet;
+        private readonly float thickness, latitude;
+        private readonly GameObject root;
+        private readonly Material material;
+        private readonly Quad[] blocks;
+        private readonly int[] offsets;
+        private readonly Bounds[] bounds;
+        private readonly Part[] pages;
+        private readonly Dictionary<int,Part> edits=new();
+        private readonly HashSet<int> dirty=new(), dirtyPages=new();
+        private readonly MarchingCubes.Builder builder=new(Width,Layers);
+        private readonly Vector3[] points=new Vector3[Samples];
+        private readonly Vector2[] uv=new Vector2[Samples];
+        private readonly short[] intact=new short[Samples];
+        private readonly List<int> indices=new(PageSize*6);
+        private readonly double accessible, totalVolume;
+        private double removed;
+        internal float MeltFraction => (float)(removed/accessible);
+        internal float GlobalMeltFraction => Mathf.Clamp01((float)(removed/totalVolume));
+        internal IEnumerable<int> Modified => edits.Keys;
+        internal int BlockCount => blocks.Length;
+        internal float TileDistanceSquared(int index,Vector3 position) => bounds[index].SqrDistance(position);
+
+        private struct Column
+        {
+            public Vector3 floor, axis;
+            public float edge, bedRadius;
+
+            public Column(Vector3 p,float e)
+            {
+                floor=p;
+                axis=p.normalized;
+                edge=e;
+                bedRadius=p.magnitude;
+            }
+
+            // Symmetric interpolation gives matching samples on reversed edges.
+            public static Column Mix(Column a,Column b,int i,int count)
+            {
+                if (i==0) return a;
+                if (i==count) return b;
+                int j=count-i;
+                return new Column
+                {
+                    floor=(a.floor*j+b.floor*i)/count,
+                    axis=(a.axis*j+b.axis*i)/count,
+                    edge=(a.edge*j+b.edge*i)/count,
+                    bedRadius=(a.bedRadius*j+b.bedRadius*i)/count
+                };
+            }
+
+            public Vector3 At(float height) => floor+axis*height;
+        }
+
+        private struct Quad
+        {
+            public Column a,b,c,d;
+            public Bounds bounds;
+            public float area;
+        }
+
+        private sealed class Part
+        {
+            public Mesh mesh;
+            public MeshCollider collider;
+            public MeshRenderer renderer;
+            public short[] field;
+
+            public void Publish()
+            {
+                collider.sharedMesh=null;
+                renderer.enabled=mesh.vertexCount>0 && mesh.GetIndexCount(0)!=0;
+                if (renderer.enabled) collider.sharedMesh=mesh;
+            }
+        }
+
+        public IceVolume(Planet planet,List<Vector3> floor,float thickness,float latitude)
+        {
+            this.planet=planet;
+            this.thickness=thickness;
+            this.latitude=latitude;
+            root=new GameObject("Snow mantle");
+            root.transform.SetParent(planet.transform,false);
+            material=new Material(Resources.Load<Shader>("CaveIce"));
+            int tiles=planet.Tiles.Count;
+            blocks=new Quad[(floor.Count-tiles)*3];
+            offsets=new int[tiles+1];
+            bounds=new Bounds[tiles];
+            int src=0,dst=0;
+            foreach (var tile in planet.Tiles)
+            {
+                int id=tile.Index;
+                offsets[id]=dst;
+                var center=new Column(floor[src++],1);
+                var box=new Bounds(center.floor,Vector3.zero);
+                int count=tile.Corners.Count;
+                for (int j=0;j<count;j++)
+                {
+                    var b=new Column(floor[src+j],0);
+                    var c=new Column(floor[src+(j+1)%count],0);
+                    var ab=Column.Mix(center,b,1,2);
+                    var bc=Column.Mix(b,c,1,2);
+                    var ca=Column.Mix(c,center,1,2);
+                    var mid=Column.Mix(ab,c,1,3);
+                    Add(center,ab,mid,ca);
+                    Add(b,bc,mid,ab);
+                    Add(c,ca,mid,bc);
+                }
+                src+=count;
+                bounds[id]=box;
+
+                void Add(Column a,Column b,Column c,Column d)
+                {
+                    var region=new Bounds(a.floor,Vector3.zero);
+                    region.Encapsulate(b.floor); region.Encapsulate(c.floor); region.Encapsulate(d.floor);
+                    region.Encapsulate(a.At(thickness)); region.Encapsulate(b.At(thickness));
+                    region.Encapsulate(c.At(thickness)); region.Encapsulate(d.At(thickness));
+                    region.Expand(.32f);
+                    box.Encapsulate(region);
+                    float area=Vector3.Cross(c.floor-a.floor,d.floor-b.floor).magnitude*.5f;
+                    blocks[dst++]=new Quad { a=a,b=b,c=c,d=d,bounds=region,area=area };
+                }
+            }
+            offsets[tiles]=dst;
+            double areaSum=0, totalArea=0;
+            foreach (var block in blocks)
+            {
+                totalArea+=block.area;
+                if (Mathf.Abs(block.bounds.center.normalized.y)<=latitude) areaSum+=block.area;
+            }
+            accessible=Math.Max(.001,areaSum*thickness);
+            totalVolume=Math.Max(.001,totalArea*thickness);
+            for (int z=0;z<Layers;z++)
+            {
+                float distance=(Mathf.Min(z,Layers-1-z)-.5f)*thickness/Cells;
+                short density=(short)Mathf.RoundToInt(Mathf.Min(.22f,distance)*Units);
+                Array.Fill(intact,density,z*Slab,Slab);
+            }
+
+            // Uncut blocks cost just two triangles each. Swap their indices out
+            // once on first contact. The remaining pages never need recooking.
+            pages=new Part[(blocks.Length+PageSize-1)/PageSize];
+            for (int page=0;page<pages.Length;page++)
+            {
+                int first=page*PageSize, count=Math.Min(PageSize,blocks.Length-first);
+                var vertices=new Vector3[count*4];
+                var attrs=new Vector2[count*4];
+                for (int i=0;i<count;i++)
+                {
+                    ref var q=ref blocks[first+i];
+                    Set(i*4,q.a); Set(i*4+1,q.b); Set(i*4+2,q.c); Set(i*4+3,q.d);
+                }
+                var part=pages[page]=MakePart(false);
+                part.mesh.vertices=vertices;
+                part.mesh.uv=attrs;
+                PublishPage(page);
+
+                void Set(int i,Column p)
+                {
+                    vertices[i]=p.At(thickness);
+                    attrs[i]=new Vector2(0,p.edge);
+                }
+            }
+        }
+
+        private Part MakePart(bool volume)
+        {
+            var obj=new GameObject(volume ? "Carved ice" : "Snow") { layer=LayerMask.NameToLayer("SurfaceIce") };
+            obj.transform.SetParent(root.transform,false);
+            var mesh=new Mesh { name=obj.name };
+            if (volume) mesh.MarkDynamic();
+            // Adding a collider after the filter would cook the still empty mesh.
+            var collider=obj.AddComponent<MeshCollider>();
+            collider.cookingOptions=MeshColliderCookingOptions.UseFastMidphase;
+            obj.AddComponent<MeshFilter>().sharedMesh=mesh;
+            var renderer=obj.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial=material;
+            renderer.shadowCastingMode=ShadowCastingMode.Off;
+            return new Part {mesh=mesh,renderer=renderer,collider=collider};
+        }
+
+        private void PublishPage(int page)
+        {
+            int first=page*PageSize, end=Math.Min(blocks.Length,first+PageSize);
+            indices.Clear();
+            for (int i=first;i<end;i++)
+            {
+                if (edits.ContainsKey(i)) continue;
+                int a=(i-first)*4;
+                indices.Add(a); indices.Add(a+1); indices.Add(a+2);
+                indices.Add(a); indices.Add(a+2); indices.Add(a+3);
+            }
+            var part=pages[page];
+            part.collider.sharedMesh=null;
+            part.mesh.SetTriangles(indices,0);
+            part.mesh.RecalculateNormals();
+            part.Publish();
+        }
+
+        private Part Activate(int id)
+        {
+            if (edits.TryGetValue(id,out var part)) return part;
+            part=MakePart(true);
+            part.field=(short[])intact.Clone();
+            edits.Add(id,part);
+            dirtyPages.Add(id/PageSize);
+            return part;
+        }
+
+        private void Grid(int id)
+        {
+            ref var q=ref blocks[id];
+            for (int y=0;y<Width;y++)
+            {
+                var left=Column.Mix(q.a,q.d,y,Cells);
+                var right=Column.Mix(q.b,q.c,y,Cells);
+                for (int x=0;x<Width;x++)
+                {
+                    var col=Column.Mix(left,right,x,Cells);
+                    for (int z=0;z<Layers;z++)
+                    {
+                        int k=z*Slab+y*Width+x;
+                        float h=(z-.5f)*thickness/Cells;
+                        points[k]=col.At(h);
+                        uv[k]=new Vector2(thickness-h,col.edge);
+                    }
+                }
+            }
+        }
+
+        // Integrate a spherical heat brush in world units. The signed field can
+        // change at any depth, including above or beside an already empty cell.
+        internal bool Carve(Vector3 p,float seconds,HashSet<int> changed,out double melted,float radius=.81f)
+        {
+            melted=0;
+            if (seconds<=0 || Mathf.Abs(p.normalized.y)>latitude) return false;
+            int heat=Mathf.Max(1,Mathf.RoundToInt(seconds*Units));
+            bool modified=false;
+            for (int tile=0;tile<bounds.Length;tile++)
+            {
+                if (bounds[tile].SqrDistance(p)>radius*radius) continue;
+                for (int id=offsets[tile];id<offsets[tile+1];id++)
+                {
+                    if (blocks[id].bounds.SqrDistance(p)>radius*radius) continue;
+                    Grid(id);
+                    short[] field=edits.TryGetValue(id,out var part) ? part.field : intact;
+                    float weight=0;
+                    bool touched=false;
+                    for (int k=Slab;k<Samples-Slab;k++)
+                    {
+                        float d2=(points[k]-p).sqrMagnitude;
+                        if (d2>radius*radius) continue;
+                        int old=field[k];
+                        int cut=Mathf.RoundToInt((Mathf.Sqrt(d2)-radius)*Units);
+                        // Keep samples outside the sphere intact and never refreeze.
+                        int value=Mathf.Max(cut,old-heat);
+                        if (value==0) value=-1;
+                        if (value>=old) continue;
+                        if (part==null)
+                        {
+                            part=Activate(id);
+                            field=part.field;
+                        }
+                        field[k]=(short)value;
+                        touched=true;
+                        if (old>0 && value<0)
+                        {
+                            int xy=k%Slab;
+                            float wx=xy%Width==0 || xy%Width==Cells ? .5f : 1;
+                            float wy=xy/Width==0 || xy/Width==Cells ? .5f : 1;
+                            weight+=wx*wy;
+                        }
+                    }
+                    if (!touched) continue;
+                    dirty.Add(id);
+                    changed.Add(id);
+                    modified=true;
+                    melted+=weight*blocks[id].area*thickness/(Cells*Cells*Cells);
+                }
+            }
+            removed+=melted;
+            return modified;
+        }
+
+        internal void Flush()
+        {
+            if (dirty.Count==0) return;
+            foreach (int i in dirtyPages) PublishPage(i);
+            dirtyPages.Clear();
+            foreach (int id in dirty)
+            {
+                Grid(id);
+                var part=edits[id];
+                part.collider.sharedMesh=null;
+                builder.Build(part.mesh,points,uv,part.field);
+                part.Publish();
+            }
+            dirty.Clear();
+        }
+
+        // Look down from orbit. Only count consecutive empty samples from the
+        // top, so a tunnel below an intact roof cannot open a hole on the globe.
+        internal byte[] CaptureGlobe()
+        {
+            if (edits.Count==0) return null;
+            var map=new OrbitalMelt();
+            float sea=planet.CurrentWaterRadius;
+            foreach (var pair in edits)
+            {
+                ref var q=ref blocks[pair.Key];
+                var field=pair.Value.field;
+                for (int y=0;y<Width;y++)
+                {
+                    var left=Column.Mix(q.a,q.d,y,Cells);
+                    var right=Column.Mix(q.b,q.c,y,Cells);
+                    for (int x=0;x<Width;x++)
+                    {
+                        int column=y*Width+x;
+                        int z=Cells;
+                        while (z>0 && field[z*Slab+column]<0) z--;
+                        if (z==Cells) continue;
+                        var sample=Column.Mix(left,right,x,Cells);
+                        // The sea and bed share the same curved grid. Comparing a
+                        // chord to a perfect sphere would flood dry banks on the globe.
+                        map.Mark(sample.floor,Cells-z,z==0 && sample.bedRadius<sea);
+                    }
+                }
+            }
+            return map.Pack();
+        }
+
+        // Sparse runs of absolute densities support reliable retries and late join.
+        internal void WriteBlock(BinaryWriter w,int id)
+        {
+            w.Write(id);
+            var field=edits[id].field;
+            int i=0;
+            while (i<Samples)
+            {
+                if (field[i]==intact[i]) { i++; continue; }
+                int start=i++;
+                while (i<Samples && field[i]!=intact[i]) i++;
+                w.Write((ushort)start);
+                w.Write((ushort)(i-start));
+                for (int j=start;j<i;j++) w.Write(field[j]);
+            }
+            w.Write(ushort.MaxValue);
+        }
+
+        internal void ReadBlock(BinaryReader r)
+        {
+            int id=r.ReadInt32();
+            if ((uint)id>=blocks.Length) throw new InvalidDataException();
+            var field=Activate(id).field;
+            int end=0;
+            for (;;)
+            {
+                int start=r.ReadUInt16();
+                if (start==ushort.MaxValue) break;
+                int count=r.ReadUInt16();
+                if (start<end || count==0 || start+count>Samples) throw new InvalidDataException();
+                end=start+count;
+                for (int i=start;i<end;i++) field[i]=r.ReadInt16();
+            }
+            dirty.Add(id);
+        }
+
+        internal double Removed { get=>removed; set=>removed=value; }
+
+        public void Dispose()
+        {
+            root.SetActive(false);
+            foreach (var part in edits.Values) Object.Destroy(part.mesh);
+            foreach (var page in pages) Object.Destroy(page.mesh);
+            Object.Destroy(root);
+            Object.Destroy(material);
+        }
+    }
+}

@@ -72,6 +72,13 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/aa/*
 
 .vsconfig
+/steam_appid.txt
+/steam_api64.dll
+/steam_api.dll
+/Assets/Resources/PerformanceTestRunInfo.json*
+/Assets/Resources/PerformanceTestRunSettings.json*
+/Assets/_Recovery/
+/Assets/_Recovery.meta
 credentials.json
 Assets/Resources/credentials.json
 Assets/Resources/credentials.json.meta

@@ -37,11 +37,15 @@ namespace LittlePlanet.PlanetSystem
         private Coroutine _focusRoutine;
         private Coroutine _shakeRoutine;
         private Vector3 _shakeOffset;
+        private bool _frameIce;
+        private float _overviewDistance;
+        private Planet _planet;
 
         public bool ZoomEnabled { get; set; } = true;
 
         private void Awake()
         {
+            _planet = GetComponent<Planet>();
             ResolveReferences();
             InitializeFromCurrentCameraState();
         }
@@ -58,6 +62,7 @@ namespace LittlePlanet.PlanetSystem
 
         private void Update()
         {
+            if (_planet != null && _planet.MenuOpen) return;
             if (!ResolveReferences())
             {
                 return;
@@ -106,6 +111,20 @@ namespace LittlePlanet.PlanetSystem
             ApplyCameraDistance();
         }
 
+        public void FrameEquator(float outerRadius, Vector3? basinDirection = null)
+        {
+            if (!ResolveReferences()) return;
+            _frameIce = true;
+            _cameraDirection = basinDirection.HasValue
+                ? planetRoot.TransformDirection(basinDirection.Value).normalized
+                : Vector3.ProjectOnPlane(_cameraDirection, planetRoot.up).normalized;
+            if (_cameraDirection.sqrMagnitude < 0.01f) _cameraDirection = -planetRoot.forward;
+            minDistance = outerRadius * 1.12f;
+            _overviewDistance = _currentDistance = outerRadius * 2.88f;
+            maxDistance = Mathf.Max(maxDistance, _currentDistance);
+            ApplyCameraDistance();
+        }
+
         private void HandleZoom()
         {
             if (!ZoomEnabled)
@@ -119,6 +138,7 @@ namespace LittlePlanet.PlanetSystem
             }
 
             var normalizedDelta = NormalizeScrollDelta(scrollDelta);
+            if (_frameIce) normalizedDelta = Mathf.Clamp(normalizedDelta, -1f, 1f);
             _currentDistance = Mathf.Clamp(_currentDistance - normalizedDelta * zoomSpeed, minDistance, maxDistance);
             ApplyCameraDistance();
         }
@@ -167,6 +187,12 @@ namespace LittlePlanet.PlanetSystem
 
             controlledCamera.transform.position = planetRoot.position + _cameraDirection * _currentDistance + _shakeOffset;
             controlledCamera.transform.LookAt(planetRoot.position);
+            // Make room for the horizon controls. Zooming in returns to the shore.
+            if (_frameIce)
+            {
+                float t = Mathf.InverseLerp(_overviewDistance * 0.72f, _overviewDistance, _currentDistance);
+                controlledCamera.transform.Rotate(Mathf.SmoothStep(0, 6.7f, t), 0, 0);
+            }
         }
 
         public void FocusOnLocalDirection(Vector3 localDirection, float targetDistance, float durationSeconds)

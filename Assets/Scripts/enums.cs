@@ -10,8 +10,9 @@ public enum UpgradeType
     FlyRadius,
     GreenReward,
     FlyDuration,
-    FlyCooldown
-
+    FlyCooldown,
+    MeltPower,
+    MeltRadius
 }
 
 public enum EventType

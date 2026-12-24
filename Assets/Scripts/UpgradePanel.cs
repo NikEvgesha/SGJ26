@@ -23,6 +23,7 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
 
     [Header("Upgrades")]
     [SerializeField] private List<UpgradeDefinition> upgrades = new();
+    [SerializeField] private List<UpgradeDefinition> iceUpgrades = new();
     [SerializeField] private bool startOpen;
 
     [Header("Hotkeys")]
@@ -41,13 +42,15 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
     private bool _tutorialTrainingPurchaseDone;
 
     public bool IsWindowOpen => _isOpen;
+    internal IReadOnlyList<UpgradeDefinition> IceUpgrades => iceUpgrades;
     public event Action<bool> WindowStateChanged;
     public event Action<UpgradeDefinition, int> UpgradePurchased;
 
     private void Awake()
     {
         ResolveReferences();
-        BuildSlots();
+        if (planet != null && planet.StartFrozen) upgrades = iceUpgrades;
+        else BuildSlots();
         SetWindowOpen(startOpen);
     }
 
@@ -69,7 +72,7 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
 
     private void Update()
     {
-        if (enableHotkey && InputCompat.WasKeyPressedThisFrame(openHotkey))
+        if (enableHotkey && !(planet != null && planet.OnSurface) && InputCompat.WasKeyPressedThisFrame(openHotkey))
         {
             Toggle();
         }
@@ -90,6 +93,7 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
     public void SetWindowOpen(bool isOpen)
     {
         _isOpen = isOpen;
+        if (isOpen) RefreshSlots();
         EnsureCanvasGroup();
         canvasGroup.alpha = isOpen ? 1f : 0f;
         canvasGroup.interactable = isOpen;
@@ -134,12 +138,18 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
 
     public void BuyUpgrade(UpgradeSlotUI slot)
     {
-        if (slot == null || slot.Upgrade == null || planet == null || flySkill == null)
+        if (slot == null || slot.Upgrade == null || !_slots.Contains(slot) || planet == null)
         {
             return;
         }
 
-        var upgrade = slot.Upgrade;
+        Buy(slot.Upgrade);
+    }
+
+    internal void Buy(UpgradeDefinition upgrade)
+    {
+        if (upgrade == null || !upgrades.Contains(upgrade)) return;
+        if (!CanApply(upgrade)) return;
         var currentLevel = GetLevel(upgrade);
         if (currentLevel >= upgrade.MaxLevel)
         {
@@ -154,7 +164,12 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
             return;
         }
 
-        flySkill.AddUpgradeValue(upgrade.UpgradeType, upgrade.ValuePerLevel);
+        switch (upgrade.UpgradeType)
+        {
+            case UpgradeType.MeltPower: planet.MeltPower += upgrade.ValuePerLevel; break;
+            case UpgradeType.MeltRadius: planet.MeltRadius += upgrade.ValuePerLevel; break;
+            default: flySkill.AddUpgradeValue(upgrade.UpgradeType, upgrade.ValuePerLevel); break;
+        }
         if (_tutorialTrainingPriceEnabled
             && upgrade.UpgradeType == tutorialTrainingUpgradeType
             && currentLevel == 0
@@ -242,7 +257,7 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
             planet = FindFirstObjectByType<Planet>();
         }
 
-        if (flySkill == null)
+        if (flySkill == null && (planet == null || !planet.StartFrozen))
         {
             flySkill = FindFirstObjectByType<PlanetFlyTerraformSkill>();
         }
@@ -337,7 +352,7 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
 
     private void HandleCurrencyChanged(int amount)
     {
-        RefreshSlots();
+        if (_isOpen) RefreshSlots();
     }
 
     private int GetLevel(UpgradeDefinition upgrade)
@@ -364,6 +379,14 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
         }
     }
 
+    private bool CanApply(UpgradeDefinition upgrade)
+    {
+        if (planet == null) return false;
+        if (_tutorialAllowedUpgradeType.HasValue && upgrade.UpgradeType != _tutorialAllowedUpgradeType.Value) return false;
+        return upgrade.UpgradeType is UpgradeType.MeltPower or UpgradeType.MeltRadius
+            ? planet.StartFrozen : !planet.StartFrozen && flySkill != null;
+    }
+
     private void RefreshSlot(UpgradeSlotUI slot)
     {
         if (slot == null || slot.Upgrade == null)
@@ -382,9 +405,14 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
         }
 
         var price = GetPriceForLevel(upgrade, level);
-        var currentValue = flySkill != null ? flySkill.GetUpgradeValue(upgrade.UpgradeType) : 0f;
+        var currentValue = upgrade.UpgradeType switch
+        {
+            UpgradeType.MeltPower => planet != null ? planet.MeltPower : 1f,
+            UpgradeType.MeltRadius => planet != null ? planet.MeltRadius : 0f,
+            _ => flySkill != null ? flySkill.GetUpgradeValue(upgrade.UpgradeType) : 0f
+        };
         var nextValue = isMaxLevel ? currentValue : GetNextValue(upgrade, currentValue);
-        var canBuy = !isMaxLevel && planet != null && flySkill != null && planet.Currency.Amount >= price;
+        var canBuy = !isMaxLevel && CanApply(upgrade) && planet.Currency.Amount >= price;
 
         slot.SetState(
             level,
@@ -395,7 +423,7 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
             isMaxLevel);
     }
 
-    private int GetPriceForLevel(UpgradeDefinition upgrade, int level)
+    internal int GetPriceForLevel(UpgradeDefinition upgrade, int level)
     {
         if (upgrade == null)
         {
@@ -431,8 +459,10 @@ public class UpgradePanel : MonoBehaviour, IManagedWindow
         };
     }
 
-    private static string FormatValue(float value, UpgradeType type)
+    internal static string FormatValue(float value, UpgradeType type)
     {
+        if (type == UpgradeType.MeltPower) return value.ToString("0.#") + "x";
+        if (type == UpgradeType.MeltRadius) return value == 0 ? "Точка" : Mathf.RoundToInt(value * 100) + "%";
         return type == UpgradeType.FlyRadius
             ? Mathf.RoundToInt(value).ToString()
             : value.ToString("0.##");

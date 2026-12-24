@@ -65,6 +65,45 @@ namespace LittlePlanet.PlanetSystem
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer), typeof(MeshCollider))]
     public sealed class Planet : MonoBehaviour
     {
+        [Header("Ice prototype")]
+        [SerializeField] private bool startFrozen = true;
+        [SerializeField] private bool startOnSurface;
+        [SerializeField] private bool continuousIce;
+        [SerializeField, Range(1f, 90f)] private float equatorLatitude = 15f;
+        [SerializeField, Min(0.05f)] private float fragmentMeltSeconds = 2f;
+        [SerializeField, Min(1)] private int sciencePerFragment = 1;
+        [SerializeField, Min(0.01f)] private float iceThickness = 0.64f;
+        [SerializeField, Range(0f, 1f)] private float initialBasinCoverage = 0.32f;
+        [SerializeField, Range(0f, 1f)] private float surfaceBasinCoverage = 0.012f;
+        [SerializeField, Min(0f)] private float meltwaterRise = 0.32f;
+        [SerializeField, Range(0.01f, 0.1f)] private float mossShoreRange = 0.052f;
+
+        private PlanetIce _ice;
+        private IceOcean _iceOcean;
+        public bool StartFrozen => startFrozen;
+        public bool OnSurface => startFrozen && startOnSurface;
+        public bool ContinuousIce => !OnSurface && continuousIce;
+        internal PlanetIce Ice => _ice;
+        private Dictionary<Vector3, float> _designedHeights;
+        private Vector3 _designedLanding;
+        internal Vector3 Landing => _designedHeights != null ? _designedLanding : _iceOcean?.FirstBasin ?? Vector3.forward;
+        internal int WorldSeed => reliefSeed;
+        internal int MountainSeed => highlandMountainSeed;
+        internal float IceWallDepth => iceThickness + (_iceOcean != null ? meltwaterRise : 0f);
+        public event Action<bool> IceModeChanged;
+        internal event Action<string> BrushHintChanged;
+        internal SurfaceTool Tool { get; private set; }
+        internal bool MenuOpen { get; set; }
+        internal void SelectTool(SurfaceTool tool) => _ice?.SelectTool(tool);
+        internal void SetTool(SurfaceTool value)
+        {
+            Tool = value;
+            SetBrushHint(null);
+        }
+        internal void SetBrushHint(string hint) => BrushHintChanged?.Invoke(hint);
+        public float MeltPower { get; internal set; } = 1f;
+        public float MeltRadius { get; internal set; }
+
         [Header("Generation")]
         [SerializeField, Min(0.5f)] private float radius = 5f;
         [SerializeField, Range(1, 5)] private int subdivisions = 2;
@@ -260,6 +299,7 @@ namespace LittlePlanet.PlanetSystem
         public CurrencyWallet Currency => _currencyWallet;
         public float Humidity => _humidity;
         public float Atmosphere => _atmosphere;
+        internal float BiomassKg { get; set; }
         public bool ClickTintEnabled { get; set; } = true;
         public bool IsConditionsInGreenZone => GetConditionsDistance01() <= greenConditionRadius;
 
@@ -281,6 +321,15 @@ namespace LittlePlanet.PlanetSystem
 
         private void Awake()
         {
+            if (startFrozen) _currencyWallet.SetAmount(0);
+            if (OnSurface)
+            {
+                if (TryGetComponent<PlanetCameraController>(out var orbit)) orbit.enabled = false;
+                gameObject.AddComponent<SurfaceSession>();
+            }
+            if (startFrozen && TryGetComponent<ObjectSpawner>(out var spawner))
+                spawner.enabled = false;
+
             EnsureCoreComponents();
             EnsureHighlightComponents();
             EnsureWaterContactComponents();
@@ -291,15 +340,18 @@ namespace LittlePlanet.PlanetSystem
         {
             if (generateOnStart)
             {
-                Generate();
+                if (OnSurface) BuildWorld(PlanetLayout.Active);
+                else Generate();
             }
 
-            InitializeWaterIfNeeded(forceReset: true);
             _currencyWallet.AmountChanged += HandleCurrencyAmountChanged;
             EnsureHudReferences();
+            HandleCurrencyAmountChanged(_currencyWallet.Amount);
+            if (startFrozen) return;
+
+            InitializeWaterIfNeeded(forceReset: true);
             EnsureConditionsInfoUiReference();
             ResetConditionsToMinimum();
-            HandleCurrencyAmountChanged(_currencyWallet.Amount);
             UpdateOceanIndexUi();
             UpdateConditionsInfoUi();
             StartConditionEffectsCoroutine();
@@ -312,6 +364,8 @@ namespace LittlePlanet.PlanetSystem
 
         private void Update()
         {
+            if (_ice != null) return;
+
             TryHandleTileClick();
             UpdateClickTintAnimation();
             UpdateTileInfoHover();
@@ -320,8 +374,22 @@ namespace LittlePlanet.PlanetSystem
             UpdateConditionsInfoUiIfNeeded();
         }
 
+        private void LateUpdate()
+        {
+            if (OnSurface) return;
+            if (_ice != null && !MenuOpen && InputCompat.WasKeyPressedThisFrame(KeyCode.I))
+            {
+                continuousIce = !continuousIce;
+                IceModeChanged?.Invoke(continuousIce);
+            }
+            // Read the camera after orbit and zoom have been applied.
+            _ice?.Tick(Time.deltaTime, ResolveInteractionCamera(InputCompat.GetMousePosition()));
+        }
+
         private void OnDestroy()
         {
+            _ice?.Dispose();
+            _iceOcean?.Dispose();
             StopConditionEffectsCoroutine();
             StopWaterContactRebuildCoroutine();
             _currencyWallet.AmountChanged -= HandleCurrencyAmountChanged;
@@ -390,28 +458,64 @@ namespace LittlePlanet.PlanetSystem
         [ContextMenu("Generate Planet")]
         public void Generate()
         {
+            RandomizeGenerationSeeds();
+            BuildWorld();
+        }
+
+        internal void LoadSurface(int terrain, int mountains)
+        {
+            // A new scene already loaded the shared map. Only the ice changes between shifts.
+            if (_designedHeights != null) return;
+            reliefSeed = terrain;
+            highlandMountainSeed = mountains;
+            BuildWorld(OnSurface ? PlanetLayout.Active : null);
+        }
+
+        private void BuildWorld(PlanetLayout layout = null)
+        {
+            _ice?.Dispose();
+            _ice = null;
+            _iceOcean?.Dispose();
+            _iceOcean = null;
             StopConditionEffectsCoroutine();
             StopWaterContactRebuildCoroutine();
             EnsureCoreComponents();
             EnsureHighlightComponents();
             EnsureWaterContactComponents();
             EnsureSnowCapComponents();
-            RandomizeGenerationSeeds();
             ClearGeneratedData();
 
-            var effectiveSubdivisions = GetEffectiveSubdivisions();
-            var sphereData = IcosphereBuilder.Build(effectiveSubdivisions, radius);
-            var descriptors = TileTopologyBuilder.Build(sphereData.Vertices, sphereData.Triangles, radius);
+            List<TileTopologyBuilder.TileDescriptor> descriptors;
+            _designedHeights = null;
+            if (layout != null)
+            {
+                radius = PlanetLayout.Radius;
+                tileElevation = PlanetLayout.TileElevation;
+                equatorLatitude = PlanetLayout.Latitude;
+                descriptors = PlanetLayout.Grid();
+                _designedHeights = layout.BuildHeights(descriptors);
+                _designedLanding = descriptors[layout.Landing].Center.normalized;
+            }
+            else
+            {
+                int subdivisions = GetEffectiveSubdivisions();
+                if (startFrozen) subdivisions = Mathf.Min(4, subdivisions);
+                var sphereData = IcosphereBuilder.Build(subdivisions, radius);
+                descriptors = TileTopologyBuilder.Build(sphereData.Vertices, sphereData.Triangles, radius);
+            }
 
             BuildTileData(descriptors);
             BuildRuntimeMaterials();
             BuildMeshes(descriptors);
             BuildSnowCapMesh();
             ClearHighlightMesh();
-            ResetConditionsToMinimum();
-            InitializeWaterIfNeeded(forceReset: true);
-            UpdateConditionsInfoUi();
-            StartConditionEffectsCoroutine();
+            if (!startFrozen)
+            {
+                InitializeWaterIfNeeded(forceReset: true);
+                ResetConditionsToMinimum();
+                UpdateConditionsInfoUi();
+                StartConditionEffectsCoroutine();
+            }
             PlanetGenerated?.Invoke();
         }
 
@@ -765,7 +869,7 @@ namespace LittlePlanet.PlanetSystem
 
         public void AddWater()
         {
-            if (!manageWater)
+            if (startFrozen || !manageWater)
             {
                 return;
             }
@@ -784,7 +888,7 @@ namespace LittlePlanet.PlanetSystem
 
         public void AddWaterNormalized(float normalizedDelta)
         {
-            if (!manageWater || Mathf.Abs(normalizedDelta) <= 0.000001f)
+            if (startFrozen || !manageWater || Mathf.Abs(normalizedDelta) <= 0.000001f)
             {
                 return;
             }
@@ -1025,6 +1129,45 @@ namespace LittlePlanet.PlanetSystem
             _renderMesh.RecalculateNormals();
             _renderMesh.RecalculateBounds();
 
+            if (startFrozen && Application.isPlaying)
+            {
+                ResolveWaterReferences();
+                _currentWaterRadius = 0;
+                if (manageWater && waterSphere != null)
+                {
+                    _iceOcean = new IceOcean(waterSphere, vertices, colliderTriangles, _tiles,
+                        equatorLatitude, OnSurface ? surfaceBasinCoverage : initialBasinCoverage, meltwaterRise, OnSurface,
+                        _designedHeights != null ? PlanetLayout.Active.WaterRadius : (float?)null);
+                    SetEquatorMelt(0);
+                }
+
+                // In first person the planet collider is the solid floor under
+                // the ice. Orbital tools still pick against the original cap.
+                float highWater = _iceOcean?.HighWater ?? 0;
+                if (!OnSurface)
+                {
+                    for (var i = 0; i < vertices.Count; i++)
+                    {
+                        var p = vertices[i];
+                        vertices[i] = p.normalized * (Mathf.Max(p.magnitude, highWater) + iceThickness);
+                    }
+                }
+
+                else
+                {
+                    // Keep the walkable and visible bed identical across shifts.
+                    _renderMesh.SetVertices(vertices);
+                    _renderMesh.RecalculateNormals();
+                    _renderMesh.RecalculateBounds();
+                }
+
+                var plants = OnSurface ? null : new PlanetGrowth(this, _renderMesh, colliderTriangles, equatorLatitude, mossShoreRange);
+                SetTool(SurfaceTool.Melt);
+                _ice = new PlanetIce(this, vertices, colliderTriangles, equatorLatitude, iceThickness, fragmentMeltSeconds, sciencePerFragment, plants);
+                if (!OnSurface && TryGetComponent<PlanetCameraController>(out var controller))
+                    controller.FrameEquator(Mathf.Max(surfaceMaxRadius, highWater) + iceThickness, _iceOcean?.FirstBasin);
+            }
+
             _collisionMesh.SetVertices(vertices);
             _collisionMesh.SetUVs(0, uvs);
             _collisionMesh.SetTriangles(colliderTriangles, 0, true);
@@ -1083,7 +1226,7 @@ namespace LittlePlanet.PlanetSystem
             }
 
             _snowCapsMesh.Clear();
-            if (!enableHighlandSnowCaps || _tiles.Count == 0 || _isHighlandTile == null)
+            if (startFrozen || !enableHighlandSnowCaps || _tiles.Count == 0 || _isHighlandTile == null)
             {
                 _snowCapsMeshFilter.sharedMesh = _snowCapsMesh;
                 _snowCapsMeshRenderer.enabled = false;
@@ -2447,7 +2590,7 @@ namespace LittlePlanet.PlanetSystem
 
         private void StartConditionEffectsCoroutine()
         {
-            if (!Application.isPlaying || _conditionEffectsCoroutine != null)
+            if (startFrozen || !Application.isPlaying || _conditionEffectsCoroutine != null)
             {
                 return;
             }
@@ -3164,6 +3307,14 @@ namespace LittlePlanet.PlanetSystem
             }
         }
 
+        internal void SetEquatorMelt(float melted)
+        {
+            if (_iceOcean == null) return;
+            bool visible = !OnSurface || ((_ice?.Volume?.GlobalMeltFraction ?? 0) >= IceOcean.UnlockFraction
+                && (_designedHeights == null || PlanetLayout.Active.HasWater));
+            _currentWaterRadius = _iceOcean.SetMelt(melted, visible);
+        }
+
         private void InitializeWaterIfNeeded(bool forceReset)
         {
             if (!manageWater)
@@ -3475,13 +3626,19 @@ namespace LittlePlanet.PlanetSystem
 
         private Vector3 GetTileSurfacePoint(int tileIndex, Vector3 normalizedDirection, float extraOffset, bool isCenterPoint)
         {
+            if (_designedHeights != null)
+            {
+                if (!_designedHeights.TryGetValue(normalizedDirection, out float height))
+                    height = _designedHeights[_tiles[tileIndex].Center.normalized];
+                return normalizedDirection * (radius + extraOffset + height);
+            }
             var mountainOffset = EvaluateHighlandMountainOffset(tileIndex, normalizedDirection, isCenterPoint);
             return GetSurfacePoint(normalizedDirection, extraOffset + mountainOffset);
         }
 
         private Vector3 GetSurfacePoint(Vector3 normalizedDirection, float extraOffset)
         {
-            var reliefOffset = EvaluateRelief(normalizedDirection);
+            var reliefOffset = _designedHeights != null ? _designedHeights[normalizedDirection] : EvaluateRelief(normalizedDirection);
             var surfaceRadius = radius + extraOffset + reliefOffset;
             return normalizedDirection * surfaceRadius;
         }

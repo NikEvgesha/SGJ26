@@ -45,6 +45,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TutorialManager
   enableTutorial: 1
+  eclipseFont: {fileID: 12800000, guid: 02da20d90b2ed2641a07b024ad8fa9a5, type: 3}
   hideObjectivePanelOnComplete: 1
   finalMessageDurationSeconds: 8
   objectivePanelPrefab: {fileID: 100003, guid: 6b4bd1282e7f46a590d60df377e3d7ee, type: 3}

@@ -27,7 +27,9 @@ public sealed class TutorialManager : MonoBehaviour
     [SerializeField] private bool enableTutorial = true;
     [SerializeField] private bool hideObjectivePanelOnComplete = true;
     [SerializeField, Min(0f)] private float finalMessageDurationSeconds = 8f;
+    [SerializeField] private float arrowExtraYOffset = 20f;
     [SerializeField] private TutorialObjectivePanel objectivePanelPrefab;
+    [SerializeField] private Font eclipseFont;
     [SerializeField] private Sprite arrowSprite;
     [SerializeField] private string objectivePanelResourcePath = "TutorialObjectivePanel";
 
@@ -116,8 +118,26 @@ public sealed class TutorialManager : MonoBehaviour
     private void Awake()
     {
         ResolveReferences();
-        EnsureTutorialUi();
 
+        if (planet != null && planet.StartFrozen)
+        {
+            // Keep the jam scene's controllers alive behind a separate presentation.
+            if (uiCanvas != null)
+            {
+                if (!uiCanvas.TryGetComponent<CanvasGroup>(out var legacy))
+                    legacy = uiCanvas.gameObject.AddComponent<CanvasGroup>();
+                legacy.alpha = 0;
+                legacy.interactable = legacy.blocksRaycasts = false;
+            }
+            if (_flyActivateButton != null) _flyActivateButton.gameObject.SetActive(false);
+            if (flySkill != null) flySkill.gameObject.SetActive(false);
+            if (randomEventsManager != null) randomEventsManager.enabled = false;
+            EclipseHud.Create(planet, upgradePanel, eclipseFont);
+            enabled = false;
+            return;
+        }
+
+        EnsureTutorialUi();
         if (!enableTutorial || TutorialSave.IsCompleted())
         {
             _isTutorialActive = false;
@@ -910,7 +930,7 @@ public sealed class TutorialManager : MonoBehaviour
                 UiCameraForCanvas,
                 out var localPoint))
         {
-            arrow.anchoredPosition = localPoint + offset;
+            arrow.anchoredPosition = localPoint + offset + new Vector2(0f, arrowExtraYOffset);
             arrow.localRotation = Quaternion.Euler(0f, 0f, offset.y >= 0f ? 180f : 0f);
             if (!arrow.gameObject.activeSelf)
             {

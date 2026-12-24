@@ -2899,6 +2899,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 091046de50b342c42888eb9f9dd422e1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LittlePlanet.PlanetSystem.Planet
+  startFrozen: 0
   radius: 20
   subdivisions: 3
   scaleTileDensityWithRadius: 1

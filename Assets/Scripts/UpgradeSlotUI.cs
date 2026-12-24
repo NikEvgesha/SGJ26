@@ -37,6 +37,11 @@ public class UpgradeSlotUI : MonoBehaviour, IPointerClickHandler
         _upgrade = upgrade;
         _level = Mathf.Max(0, level);
         ResolveReferences();
+        if (upgrade != null && upgrade.UpgradeType is UpgradeType.MeltPower or UpgradeType.MeltRadius)
+        {
+            if (descriptionText != null) descriptionText.fontSizeMax = 32;
+            if (button != null) button.targetGraphic = FindImage("BackGround");
+        }
         RefreshStaticInfo();
     }
 
@@ -57,6 +62,8 @@ public class UpgradeSlotUI : MonoBehaviour, IPointerClickHandler
         if (priceText != null)
         {
             priceText.text = isMaxLevel ? "MAX" : price.ToString();
+            if (_upgrade != null && _upgrade.UpgradeType is UpgradeType.MeltPower or UpgradeType.MeltRadius)
+                priceText.color = canBuy ? new Color32(101, 250, 212, 255) : new Color32(164, 183, 210, 255);
         }
 
         if (valueText != null)
@@ -72,7 +79,7 @@ public class UpgradeSlotUI : MonoBehaviour, IPointerClickHandler
 
     public void OnPointerClick(PointerEventData eventData)
     {
-        if (!_canBuy)
+        if (!_canBuy || eventData.button != PointerEventData.InputButton.Left)
         {
             return;
         }

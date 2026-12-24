@@ -6,6 +6,12 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/MainMenu.unity
+    guid: 204d9cd6f16e4c058a5bd715c4da5854
+  - enabled: 1
+    path: Assets/Scenes/OrbitalHub.unity
+    guid: 80e06c5b6e184faa879e712b28465691
+  - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
   m_configObjects:

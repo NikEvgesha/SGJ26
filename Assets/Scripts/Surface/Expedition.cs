@@ -1,0 +1,157 @@
+using System.IO;
+using LittlePlanet.RuntimeInput;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace LittlePlanet.PlanetSystem
+{
+    // One session owns the Steam callbacks for the whole trip, including scene loads.
+    [DefaultExecutionOrder(-80)]
+    internal sealed class Expedition : MonoBehaviour
+    {
+        internal static Expedition Current { get; private set; }
+        internal PlanetSteamSession Steam { get; private set; }
+        internal ExpeditionLink Link { get; private set; }
+        internal bool Loading { get; private set; }
+        internal bool ThirdPerson { get; set; }
+        internal bool WaterAnnounced { get; set; }
+        internal static float Sensitivity => PlayerPrefs.GetFloat("LookSpeed",1);
+        internal static int Fov => PlayerPrefs.GetInt("FieldOfView",73);
+        private bool wasBackground;
+        private int gameplayFrameRate;
+#if DEVELOPMENT_BUILD
+        private double previousFrame;
+#endif
+        private byte[] world;
+        private Planet surface;
+        private int seconds=30;
+
+        internal static Expedition Open(int duration=30)
+        {
+            if (Current!=null) return Current;
+            var root=new GameObject("Expedition");
+            var run=root.AddComponent<Expedition>();
+            DontDestroyOnLoad(root);
+            Current=run;
+            run.wasBackground=Application.runInBackground;
+            run.gameplayFrameRate=Application.targetFrameRate;
+            Application.runInBackground=true;
+            run.UpdateFrameLimit();
+            run.Steam=root.AddComponent<PlanetSteamSession>();
+            run.Link=new ExpeditionLink(run.Steam,()=>Time.realtimeSinceStartupAsDouble);
+            run.seconds=Mathf.Clamp(duration,1,86400);
+            run.Link.Duration=run.seconds;
+            return run;
+        }
+
+        private static string SceneFor(Stage stage) => stage switch
+        {
+            Stage.Menu=>"MainMenu",
+            Stage.Hub=>"OrbitalHub",
+            _=>"SampleScene"
+        };
+
+        private void UpdateFrameLimit()
+        {
+            // Keep Steam callbacks and the host simulation alive when tabbed out.
+            if (Application.isEditor) return;
+            int limit=!Application.isFocused ? 30 :
+                Link==null || Link.Target==Stage.Menu || Link.Target==Stage.End ? 60 : gameplayFrameRate;
+            if (gameplayFrameRate>0) limit=Mathf.Min(limit,gameplayFrameRate);
+            if (Application.targetFrameRate!=limit) Application.targetFrameRate=limit;
+        }
+
+        private void Update()
+        {
+            UpdateFrameLimit();
+#if DEVELOPMENT_BUILD
+            double now=Time.realtimeSinceStartupAsDouble;
+            if (previousFrame>0 && now-previousFrame>2)
+                Debug.LogWarning($"[LittlePlanet] Frame gap {now-previousFrame:F2}s, stage={Link.Target}, loading={Loading}, focused={Application.isFocused}");
+            previousFrame=now;
+#endif
+            var previous=Link.Target;
+            Link.Tick(surface);
+            // Capture before the first return vote, including an immediate solo return.
+            if (previous==Stage.Planet && Link.Target==Stage.End && Link.Leader && surface!=null)
+                Link.Progress=new PlanetProgress(surface.Ice.Volume.GlobalMeltFraction,
+                    surface.Atmosphere,surface.BiomassKg);
+            if (Loading) return;
+            var target=Link.Target;
+            string scene=SceneFor(target);
+            if (SceneManager.GetActiveScene().name==scene) return;
+            if (target==Stage.Menu)
+            {
+                ThirdPerson=false;
+                WaterAnnounced=false;
+                world=null;
+                Link.Duration=seconds;
+            }
+            else if (target==Stage.Hub && surface!=null && Link.Leader) SaveIce();
+            Steam.SetPublicDiscovery(false);
+            Loading=true;
+            Cursor.lockState=CursorLockMode.None;
+            Cursor.visible=true;
+            SceneManager.LoadSceneAsync(scene).completed+=_=>{
+                Loading=false;
+                UiInputRuntime.EnsureEventSystem();
+            };
+        }
+
+        internal void Arrive(Stage scene)
+        {
+            if (SceneFor(scene)==SceneFor(Link.Target)) Link.Arrive();
+        }
+
+        internal void Leave()
+        {
+            Steam.Leave();
+            Link.Go(Stage.Menu);
+            world=null;
+        }
+
+        // Reuse the same lossless block format as late join. Keep progress in
+        // memory between shifts, releasing the actual scene and its colliders.
+        private void SaveIce()
+        {
+            using var stream=new MemoryStream();
+            using var w=new BinaryWriter(stream);
+            w.Write(surface.WorldSeed);
+            w.Write(surface.MountainSeed);
+            var volume=surface.Ice.Volume;
+            Link.GlobeMap=volume.CaptureGlobe();
+            w.Write(volume.Removed);
+            foreach (int id in volume.Modified) volume.WriteBlock(w,id);
+            world=stream.ToArray();
+        }
+
+        internal void Land(Planet planet)
+        {
+            surface=planet;
+            if (Link.Leader && world!=null)
+            {
+                using var stream=new MemoryStream(world,false);
+                using var r=new BinaryReader(stream);
+                planet.LoadSurface(r.ReadInt32(),r.ReadInt32());
+                planet.SetAtmosphere(Link.Progress.Atmosphere);
+                planet.BiomassKg=Link.Progress.BiomassKg;
+                var volume=planet.Ice.Volume;
+                volume.Removed=r.ReadDouble();
+                while (stream.Position<stream.Length) volume.ReadBlock(r);
+                volume.Flush();
+                planet.SetEquatorMelt(volume.MeltFraction);
+                world=null;
+            }
+            Link.Lab.Begin(planet);
+            Arrive(Stage.Planet);
+        }
+
+        private void OnDestroy()
+        {
+            Link?.Dispose();
+            Application.runInBackground=wasBackground;
+            if (!Application.isEditor) Application.targetFrameRate=gameplayFrameRate;
+            if (Current==this) Current=null;
+        }
+    }
+}

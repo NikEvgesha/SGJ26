@@ -83,11 +83,17 @@ public sealed class TutorialObjectivePanel : MonoBehaviour
         canvasGroup.blocksRaycasts = isVisible;
     }
 
-    public void SetObjective(string text)
+    public void SetObjective(string text, bool fit = false)
     {
         EnsureBuilt();
         if (objectiveText != null)
         {
+            if (fit)
+            {
+                objectiveText.enableAutoSizing = true;
+                objectiveText.fontSizeMin = 14;
+                objectiveText.fontSizeMax = 26;
+            }
             objectiveText.text = text ?? string.Empty;
         }
     }

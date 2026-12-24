@@ -59,6 +59,9 @@ public class SoundManager : MonoBehaviour
     private bool _isStartupReady;
 
     public bool IsStartupReady => _isStartupReady;
+    internal bool ExternalSettings { get; set; }
+    internal float MusicVolume => musicVolume;
+    internal float SoundVolume => shipNoiseVolume;
 
     private void Awake()
     {
@@ -98,7 +101,7 @@ public class SoundManager : MonoBehaviour
 
     private void Update()
     {
-        HandleSettingsToggleInput();
+        if (!ExternalSettings) HandleSettingsToggleInput();
 
         if (Time.unscaledTime < _nextFlightStateCheckTime)
         {
