@@ -59,8 +59,10 @@ namespace LittlePlanet.PlanetSystem
             if (heading.sqrMagnitude<.1f) heading=Vector3.forward;
             if (Steam.HasLobby && !Steam.IsHost)
             {
-                float offset=(Steam.LocalPeerId%3+1)*.85f;
-                up=(up+Vector3.Cross(up,heading)*(offset/planet.Radius)).normalized;
+                float angle=360f*(Steam.SpawnSlot-1)/(PlanetSteamSession.PlayerLimit-1);
+                var offset=Quaternion.AngleAxis(angle,up)*heading;
+                up=(up+offset*(1.45f/planet.Radius)).normalized;
+                heading=Vector3.ProjectOnPlane(heading,up).normalized;
             }
             pose.up=up;
             pose.crouch=0;
@@ -141,7 +143,7 @@ namespace LittlePlanet.PlanetSystem
             CanHeat=allowed;
             Firing=pose.firing && allowed;
             string hint=!Ready ? "Синхронизация планеты…" :
-                !hit ? "Направь луч на лёд" : !allowed ? "Лёд за пределами экватора" :
+                !hit ? "Направь луч на лёд" : !allowed ? "Слишком прочный лёд за пределами экватора" :
                 Firing ? "" : "Зажми ЛКМ, чтобы плавить лёд";
             if (hint!=lastHint) planet.SetBrushHint(lastHint=hint);
             var target=transform.TransformPoint(contact);
@@ -173,8 +175,10 @@ namespace LittlePlanet.PlanetSystem
                 var remote=pair.Value;
                 var eye=remote.Eye;
                 avatar.Equip(remote.lance);
-                ice.Aim(eye,remote.look,out var hit,out bool allowed,run.Link.Lab.Tool(remote.lance).Reach);
-                remote.firing &= allowed;
+                float reach=run.Link.Lab.Tool(remote.lance).Reach;
+                var hit=eye+remote.look*reach;
+                remote.firing=remote.firing && Time.unscaledTime-remote.received<.24f &&
+                    ice.Aim(eye,remote.look,out hit,out bool allowed,reach) && allowed;
                 avatar.Place(eye,remote,transform.TransformPoint(hit));
             }
         }

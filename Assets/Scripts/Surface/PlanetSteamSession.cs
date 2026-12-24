@@ -50,6 +50,23 @@ namespace LittlePlanet.PlanetSystem
         public IReadOnlyCollection<ulong> ConnectedPeers => connectedPeers;
         public event Action<ulong, byte[]> Received;
 
+        // Keep room for input, votes and clock updates. A delayed peer keeps
+        // its own pending edits until Steam has drained the previous burst.
+        internal bool CanStreamIce(ulong peer)
+        {
+#if (UNITY_STANDALONE_WIN || UNITY_STANDALONE_LINUX || UNITY_STANDALONE_OSX) && !DISABLESTEAMWORKS
+            if (!peerById.TryGetValue(peer,out var remote) || !remote.Connected) return true;
+            SteamNetConnectionRealTimeStatus_t status=default;
+            SteamNetConnectionRealTimeLaneStatus_t lane=default;
+            if (SteamNetworkingSockets.GetConnectionRealTimeStatus(remote.Connection,ref status,0,ref lane)==EResult.k_EResultOK)
+            {
+                int budget=Mathf.Clamp(status.m_nSendRateBytesPerSecond/10,8192,32768);
+                return status.m_cbPendingReliable<budget && status.m_cbSentUnackedReliable<192*1024;
+            }
+#endif
+            return true;
+        }
+
         internal int? PeerPingMilliseconds(ulong peer)
         {
 #if (UNITY_STANDALONE_WIN || UNITY_STANDALONE_LINUX || UNITY_STANDALONE_OSX) && !DISABLESTEAMWORKS
@@ -64,9 +81,29 @@ namespace LittlePlanet.PlanetSystem
             return null;
         }
 
-        public const int PlayerLimit = 4;
+        public const int PlayerLimit = 8;
         [SerializeField, Range(2, PlayerLimit)] private int lobbyCapacity = PlayerLimit;
         public int MaxPlayers => Mathf.Clamp(lobbyCapacity, 2, PlayerLimit);
+        internal int SpawnSlot
+        {
+            get
+            {
+#if (UNITY_STANDALONE_WIN || UNITY_STANDALONE_LINUX || UNITY_STANDALONE_OSX) && !DISABLESTEAMWORKS
+                if (HasLobby && !IsHost)
+                {
+                    int slot=1;
+                    int count=SteamMatchmaking.GetNumLobbyMembers(lobby);
+                    for (int i=0;i<count;i++)
+                    {
+                        var member=SteamMatchmaking.GetLobbyMemberByIndex(lobby,i);
+                        if (member==self) return Mathf.Min(slot,PlayerLimit-1);
+                        if (member!=owner) slot++;
+                    }
+                }
+#endif
+                return 0;
+            }
+        }
         private readonly List<PlanetLobby> friends = new();
         private readonly HashSet<ulong> connectedPeers = new();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -124,7 +161,7 @@ namespace LittlePlanet.PlanetSystem
         private const string GameKey = "game";
         private const string GameValue = "LittlePlanet.SnowCrew";
         private const string VersionKey = "protocol";
-        private static string ProtocolVersion => "station-10-" + PlanetLayout.Active.Revision;
+        private static string ProtocolVersion => "station-12-" + PlanetLayout.Active.Revision;
         private const string HostKey = "littleplanet_host";
         private const string FullKey = "littleplanet_full";
         private const string MemberCountKey = "littleplanet_members";

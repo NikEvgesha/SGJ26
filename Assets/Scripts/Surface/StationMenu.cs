@@ -89,20 +89,46 @@ namespace LittlePlanet.PlanetSystem
         private void Play()
         {
             mode=ScreenMode.Play;
-            Panel("Новая экспедиция",610,526);
-            Caption(page,"Орбитальная станция    ·    до 4 игроков",0,139,554,17,Ice);
-            Choice("В одиночку",0,67,460,()=>{
-                if (!Busy()) link.Go(Stage.Hub);
+            if (!WorldSave.Exists) { SelectAccess(null); return; }
+            Panel("Экспедиция",610,490);
+            Caption(page,"Мир хранится у хоста на этом компьютере",0,113,548,17,Ice);
+            Choice("Продолжить мир",0,42,460,()=>{
+                var save=WorldSave.Load(out bool recovered);
+                if (save==null) { notice.text="Сохранение и резервная копия недоступны"; return; }
+                SelectAccess(save);
+                if (recovered) notice.text="Загружена резервная копия";
             },true);
-            Choice("Только для друзей",0,-2,460,()=>Host(LobbyAccessMode.FriendsOnly));
-            Choice("Открытая игра",0,-71,460,()=>Host(LobbyAccessMode.Public));
-            Choice("Назад",0,-209,234,Back);
+            Choice("Новый мир",0,-28,460,ConfirmNew);
+            Choice("Назад",0,-184,234,Back);
+        }
+
+        private void ConfirmNew()
+        {
+            Panel("Начать новый мир?",620,420);
+            Caption(page,"Первое сохранение нового мира заменит прежний прогресс.",0,65,568,17,Ice);
+            Choice("Начать заново",0,-9,410,()=>SelectAccess(null));
+            Choice("Назад",0,-151,234,Play);
+        }
+
+        private void SelectAccess(WorldSave save)
+        {
+            Panel(save==null ? "Новая экспедиция" : $"Продолжить   ·   Смена {save.Shift+1:00}",610,526);
+            Caption(page,$"Орбитальная станция    ·    до {steam.MaxPlayers} игроков",0,139,554,17,Ice);
+            Choice("В одиночку",0,67,460,()=>{
+                if (Busy()) return;
+                run.PendingWorld=save;
+                link.Go(Stage.Hub);
+            },true);
+            Choice("Только для друзей",0,-2,460,()=>Host(LobbyAccessMode.FriendsOnly,save));
+            Choice("Открытая игра",0,-71,460,()=>Host(LobbyAccessMode.Public,save));
+            Choice("Назад",0,-209,234,()=>{ if (WorldSave.Exists && !Busy()) Play(); else Back(); });
             if (!steam.IsAvailable) notice.text="Для кооператива запусти Steam и перезапусти игру";
         }
 
-        private void Host(LobbyAccessMode access)
+        private void Host(LobbyAccessMode access,WorldSave save)
         {
             if (Busy() || !steam.IsAvailable) return;
+            run.PendingWorld=save;
             requested=true;
             steam.Host("Орбитальная станция",access);
         }
@@ -218,9 +244,11 @@ namespace LittlePlanet.PlanetSystem
         private void Options()
         {
             mode=ScreenMode.Options;
-            Panel("Настройки",580,458);
-            var speed=Caption(page,"",0,67,335,18);
-            var fov=Caption(page,"",0,-20,335,18);
+            Panel("Настройки",580,520);
+            var monitor=Caption(page,"",0,105,335,18);
+            MonitorChoice.Show(monitor);
+            var speed=Caption(page,"",0,23,335,18);
+            var fov=Caption(page,"",0,-59,335,18);
             void Adjust(int direction)
             {
                 PlayerPrefs.SetFloat("LookSpeed",Mathf.Clamp(Expedition.Sensitivity+direction*.1f,.2f,3));
@@ -233,16 +261,18 @@ namespace LittlePlanet.PlanetSystem
             }
             foreach (int d in new[]{-1,1})
             {
-                Choice(d<0 ? "−" : "+",d*205,67,66,()=>Adjust(d));
-                Choice(d<0 ? "−" : "+",d*205,-20,66,()=>Angle(d));
+                Choice(d<0 ? "<" : ">",d*205,105,66,()=>MonitorChoice.Cycle(monitor,d));
+                Choice(d<0 ? "−" : "+",d*205,23,66,()=>Adjust(d));
+                Choice(d<0 ? "−" : "+",d*205,-59,66,()=>Angle(d));
             }
             Adjust(0);
             Angle(0);
-            Choice("Назад",0,-165,238,Back);
+            Choice("Назад",0,-198,238,()=>{ if (mainMenu) Back(); else Pause(); });
         }
 
         private void Back()
         {
+            run.PendingWorld=null;
             if (steam.IsBusy || steam.HasLobby) run.Leave();
             requested=false;
             Home();
@@ -264,6 +294,7 @@ namespace LittlePlanet.PlanetSystem
                 notice.text=steam.IsBusy ? "Подключение к Steam…" : "Загрузка экспедиции…";
             else if (requested)
             {
+                run.PendingWorld=null;
                 notice.text=steam.JoinFailure switch
                 {
                     JoinFailureKind.InvalidCode=>"Проверь код лобби",

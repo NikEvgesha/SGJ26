@@ -251,7 +251,7 @@ namespace LittlePlanet.UI
             var dismiss=ButtonAt(menu,Close);
             dismiss.targetGraphic.color=new Color(.01f,.018f,.03f,.42f);
             shop=Panel("Улучшения",420);
-            settings=Panel("Настройки",510);
+            settings=Panel("Настройки",620);
             for (int i=0; i<upgrades.IceUpgrades.Count; i++)
             {
                 var definition=upgrades.IceUpgrades[i];
@@ -280,6 +280,10 @@ namespace LittlePlanet.UI
                 row.button.colors=colors;
                 row.button.transition=Selectable.Transition.ColorTint;
             }
+            var monitor=Label(settings.transform,Middle,0,166,344,18,"");
+            MonitorChoice.Show(monitor);
+            ActionButton(settings.transform,"<",-201,166,54,()=>MonitorChoice.Cycle(monitor,-1));
+            ActionButton(settings.transform,">",201,166,54,()=>MonitorChoice.Cycle(monitor,1));
             if (sound!=null)
             {
                 Volume("Музыка",77,sound.MusicVolume,sound.SetMusicVolume);

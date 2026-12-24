@@ -23,6 +23,10 @@ namespace LittlePlanet.PlanetSystem
         private double previousFrame;
 #endif
         private byte[] world;
+        private bool ownsWorld;
+        internal WorldSave PendingWorld { get; set; }
+        internal string SaveMessage { get; private set; }
+        internal bool SaveFailed { get; private set; }
         private Planet surface;
         private int seconds=30;
 
@@ -39,6 +43,7 @@ namespace LittlePlanet.PlanetSystem
             run.UpdateFrameLimit();
             run.Steam=root.AddComponent<PlanetSteamSession>();
             run.Link=new ExpeditionLink(run.Steam,()=>Time.realtimeSinceStartupAsDouble);
+            run.Link.Purchased+=run.SaveWorld;
             run.seconds=Mathf.Clamp(duration,1,86400);
             run.Link.Duration=run.seconds;
             return run;
@@ -74,20 +79,39 @@ namespace LittlePlanet.PlanetSystem
             Link.Tick(surface);
             // Capture before the first return vote, including an immediate solo return.
             if (previous==Stage.Planet && Link.Target==Stage.End && Link.Leader && surface!=null)
+            {
                 Link.Progress=new PlanetProgress(surface.Ice.Volume.GlobalMeltFraction,
                     surface.Atmosphere,surface.BiomassKg);
+                SaveIce();
+                SaveWorld();
+            }
             if (Loading) return;
             var target=Link.Target;
             string scene=SceneFor(target);
             if (SceneManager.GetActiveScene().name==scene) return;
             if (target==Stage.Menu)
             {
+                ownsWorld=false;
                 ThirdPerson=false;
                 WaterAnnounced=false;
                 world=null;
                 Link.Duration=seconds;
             }
-            else if (target==Stage.Hub && surface!=null && Link.Leader) SaveIce();
+            else if (SceneManager.GetActiveScene().name=="MainMenu")
+            {
+                SaveFailed=false;
+                SaveMessage=null;
+                // A disconnected guest briefly has no lobby and would otherwise look like a solo host.
+                ownsWorld=target==Stage.Hub && Link.Leader;
+                if (ownsWorld && PendingWorld!=null)
+                {
+                    Link.Restore(PendingWorld);
+                    world=PendingWorld.Ice;
+                    WaterAnnounced=Link.Progress.HasWater;
+                    SaveMessage="Мир загружен";
+                }
+                PendingWorld=null;
+            }
             Steam.SetPublicDiscovery(false);
             Loading=true;
             Cursor.lockState=CursorLockMode.None;
@@ -107,11 +131,28 @@ namespace LittlePlanet.PlanetSystem
         {
             Steam.Leave();
             Link.Go(Stage.Menu);
+            PendingWorld=null;
             world=null;
         }
 
-        // Reuse the same lossless block format as late join. Keep progress in
-        // memory between shifts, releasing the actual scene and its colliders.
+        internal void SaveWorld()
+        {
+            if (!ownsWorld || !Link.Leader || Link.Target is not (Stage.Hub or Stage.End)) return;
+            try
+            {
+                WorldSave.Store(Link,world);
+                SaveFailed=false;
+                SaveMessage="Мир сохранён   ·   "+System.DateTime.Now.ToString("HH:mm");
+            }
+            catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException or System.NotSupportedException)
+            {
+                SaveFailed=true;
+                SaveMessage="Не удалось сохранить мир. Проверь место на диске.";
+                Debug.LogWarning(SaveMessage+" "+ex.Message);
+            }
+        }
+
+        // Keep the host's lossless block snapshot for subsequent hub purchases.
         private void SaveIce()
         {
             using var stream=new MemoryStream();
@@ -137,7 +178,7 @@ namespace LittlePlanet.PlanetSystem
                 planet.BiomassKg=Link.Progress.BiomassKg;
                 var volume=planet.Ice.Volume;
                 volume.Removed=r.ReadDouble();
-                while (stream.Position<stream.Length) volume.ReadBlock(r);
+                while (stream.Position<stream.Length) volume.ReadBlock(r,true);
                 volume.Flush();
                 planet.SetEquatorMelt(volume.MeltFraction);
                 world=null;

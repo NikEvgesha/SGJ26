@@ -10,11 +10,12 @@ namespace LittlePlanet.PlanetSystem
     // Each triangle of the original hex/pentagon fan is partitioned into three
     // quadrilaterals. Extruding those quads makes a hexahedral grid that follows
     // the curved terrain, including the poles. No overlapping per-tile walls.
-    internal sealed class IceVolume : IDisposable
+    internal sealed partial class IceVolume : IDisposable
     {
         internal const int Cells=14, Width=Cells+1, Layers=Cells+2;
         private const int Slab=Width*Width, Samples=Slab*Layers;
-        private const int PageSize=512;
+        // Keep all three sub-quads of a terrain triangle on the same page.
+        private const int PageSize=510;
         private const float Units=4096;
         internal static readonly int Mask=LayerMask.GetMask("SurfaceIce");
         private readonly Planet planet;
@@ -26,10 +27,43 @@ namespace LittlePlanet.PlanetSystem
         private readonly Bounds[] bounds;
         private readonly Part[] pages;
         private readonly Dictionary<int,Part> edits=new();
-        private readonly HashSet<int> dirty=new(), dirtyPages=new();
+        private readonly Queue<int> dirty=new();
+        private readonly List<int> distant=new();
+        private readonly Plane[] frustum=new Plane[6];
+        private float nextVisible;
+        private Vector3 lastEye;
+        private readonly HashSet<int> dirtyPages=new();
+        private readonly List<int> touchedBlocks=new();
+        internal event Action<Stroke> Carved;
+
+        // Only the host chooses a point, strength and affected block IDs. Reliable
+        // delivery replays the same integer density updates on the same base field.
+        internal readonly struct Stroke
+        {
+            internal readonly Vector3 Point;
+            internal readonly float Radius;
+            internal readonly int Heat;
+            internal readonly int[] Blocks;
+
+            internal Stroke(Vector3 point,float radius,int heat,int[] blocks)
+            {
+                Point=point;
+                Radius=radius;
+                Heat=heat;
+                Blocks=blocks;
+            }
+        }
         private readonly MarchingCubes.Builder builder=new(Width,Layers);
-        private readonly Vector3[] points=new Vector3[Samples];
-        private readonly Vector2[] uv=new Vector2[Samples];
+        // Geometry is immutable. Reuse coordinates between heat tests, replay
+        // and polygonisation. Bound the cache even on a heavily mined world.
+        private sealed class GridSamples
+        {
+            public readonly Vector3[] points=new Vector3[Samples];
+            public readonly Vector2[] uv=new Vector2[Samples];
+            public int owner=-1;
+        }
+        private readonly GridSamples[] recent=new GridSamples[96];
+        private int nextGrid;
         private readonly short[] intact=new short[Samples];
         private readonly List<int> indices=new(PageSize*6);
         private readonly double accessible, totalVolume;
@@ -73,6 +107,7 @@ namespace LittlePlanet.PlanetSystem
 
         private struct Quad
         {
+            public GridSamples grid;
             public Column a,b,c,d;
             public Bounds bounds;
             public float area;
@@ -84,6 +119,10 @@ namespace LittlePlanet.PlanetSystem
             public MeshCollider collider;
             public MeshRenderer renderer;
             public short[] field;
+            public bool scheduled, published;
+            public bool inspect;
+            public ushort[] visited;
+            public int pass;
 
             public void Publish()
             {
@@ -101,6 +140,7 @@ namespace LittlePlanet.PlanetSystem
             root=new GameObject("Snow mantle");
             root.transform.SetParent(planet.transform,false);
             material=new Material(Resources.Load<Shader>("CaveIce"));
+            material.SetFloat("_Latitude",latitude);
             int tiles=planet.Tiles.Count;
             blocks=new Quad[(floor.Count-tiles)*3];
             offsets=new int[tiles+1];
@@ -156,8 +196,7 @@ namespace LittlePlanet.PlanetSystem
                 Array.Fill(intact,density,z*Slab,Slab);
             }
 
-            // Uncut blocks cost just two triangles each. Swap their indices out
-            // once on first contact. The remaining pages never need recooking.
+            // Until the first cut, three coplanar quads share one triangle.
             pages=new Part[(blocks.Length+PageSize-1)/PageSize];
             for (int page=0;page<pages.Length;page++)
             {
@@ -182,7 +221,7 @@ namespace LittlePlanet.PlanetSystem
             }
         }
 
-        private Part MakePart(bool volume)
+        private Part MakePart(bool volume,Part part=null)
         {
             var obj=new GameObject(volume ? "Carved ice" : "Snow") { layer=LayerMask.NameToLayer("SurfaceIce") };
             obj.transform.SetParent(root.transform,false);
@@ -195,19 +234,32 @@ namespace LittlePlanet.PlanetSystem
             var renderer=obj.AddComponent<MeshRenderer>();
             renderer.sharedMaterial=material;
             renderer.shadowCastingMode=ShadowCastingMode.Off;
-            return new Part {mesh=mesh,renderer=renderer,collider=collider};
+            part??=new Part();
+            part.mesh=mesh;
+            part.renderer=renderer;
+            part.collider=collider;
+            return part;
         }
 
         private void PublishPage(int page)
         {
             int first=page*PageSize, end=Math.Min(blocks.Length,first+PageSize);
             indices.Clear();
-            for (int i=first;i<end;i++)
+            bool Cut(int index) => edits.TryGetValue(index,out var part) && part.published;
+            for (int i=first;i<end;i+=3)
             {
-                if (edits.ContainsKey(i)) continue;
                 int a=(i-first)*4;
-                indices.Add(a); indices.Add(a+1); indices.Add(a+2);
-                indices.Add(a); indices.Add(a+2); indices.Add(a+3);
+                if (!Cut(i) && !Cut(i+1) && !Cut(i+2))
+                {
+                    indices.Add(a); indices.Add(a+4); indices.Add(a+8);
+                    continue;
+                }
+                for (int j=0;j<3;j++,a+=4)
+                {
+                    if (Cut(i+j)) continue;
+                    indices.Add(a); indices.Add(a+1); indices.Add(a+2);
+                    indices.Add(a); indices.Add(a+2); indices.Add(a+3);
+                }
             }
             var part=pages[page];
             part.collider.sharedMesh=null;
@@ -219,16 +271,20 @@ namespace LittlePlanet.PlanetSystem
         private Part Activate(int id)
         {
             if (edits.TryGetValue(id,out var part)) return part;
-            part=MakePart(true);
-            part.field=(short[])intact.Clone();
+            part=new Part {field=(short[])intact.Clone()};
             edits.Add(id,part);
-            dirtyPages.Add(id/PageSize);
             return part;
         }
 
-        private void Grid(int id)
+        private GridSamples Grid(int id)
         {
             ref var q=ref blocks[id];
+            if (q.grid!=null) return q.grid;
+            var grid=recent[nextGrid]??=new GridSamples();
+            nextGrid=(nextGrid+1)%recent.Length;
+            if (grid.owner>=0) blocks[grid.owner].grid=null;
+            grid.owner=id;
+            q.grid=grid;
             for (int y=0;y<Width;y++)
             {
                 var left=Column.Mix(q.a,q.d,y,Cells);
@@ -240,11 +296,12 @@ namespace LittlePlanet.PlanetSystem
                     {
                         int k=z*Slab+y*Width+x;
                         float h=(z-.5f)*thickness/Cells;
-                        points[k]=col.At(h);
-                        uv[k]=new Vector2(thickness-h,col.edge);
+                        grid.points[k]=col.At(h);
+                        grid.uv[k]=new Vector2(thickness-h,col.edge);
                     }
                 }
             }
+            return grid;
         }
 
         // Integrate a spherical heat brush in world units. The signed field can
@@ -255,66 +312,184 @@ namespace LittlePlanet.PlanetSystem
             if (seconds<=0 || Mathf.Abs(p.normalized.y)>latitude) return false;
             int heat=Mathf.Max(1,Mathf.RoundToInt(seconds*Units));
             bool modified=false;
+            touchedBlocks.Clear();
             for (int tile=0;tile<bounds.Length;tile++)
             {
                 if (bounds[tile].SqrDistance(p)>radius*radius) continue;
                 for (int id=offsets[tile];id<offsets[tile+1];id++)
                 {
                     if (blocks[id].bounds.SqrDistance(p)>radius*radius) continue;
-                    Grid(id);
-                    short[] field=edits.TryGetValue(id,out var part) ? part.field : intact;
-                    float weight=0;
-                    bool touched=false;
-                    for (int k=Slab;k<Samples-Slab;k++)
-                    {
-                        float d2=(points[k]-p).sqrMagnitude;
-                        if (d2>radius*radius) continue;
-                        int old=field[k];
-                        int cut=Mathf.RoundToInt((Mathf.Sqrt(d2)-radius)*Units);
-                        // Keep samples outside the sphere intact and never refreeze.
-                        int value=Mathf.Max(cut,old-heat);
-                        if (value==0) value=-1;
-                        if (value>=old) continue;
-                        if (part==null)
-                        {
-                            part=Activate(id);
-                            field=part.field;
-                        }
-                        field[k]=(short)value;
-                        touched=true;
-                        if (old>0 && value<0)
-                        {
-                            int xy=k%Slab;
-                            float wx=xy%Width==0 || xy%Width==Cells ? .5f : 1;
-                            float wy=xy/Width==0 || xy/Width==Cells ? .5f : 1;
-                            weight+=wx*wy;
-                        }
-                    }
-                    if (!touched) continue;
-                    dirty.Add(id);
+                    if (!CarveBlock(id,p,radius,heat,out float weight)) continue;
+                    if (weight>0) Inspect(id);
                     changed.Add(id);
+                    if (Carved!=null) touchedBlocks.Add(id);
                     modified=true;
                     melted+=weight*blocks[id].area*thickness/(Cells*Cells*Cells);
                 }
             }
             removed+=melted;
+            if (touchedBlocks.Count>0) Carved?.Invoke(new Stroke(p,radius,heat,touchedBlocks.ToArray()));
             return modified;
         }
 
-        internal void Flush()
+        private bool CarveBlock(int id,Vector3 p,float radius,int heat,out float weight)
         {
-            if (dirty.Count==0) return;
+            var points=Grid(id).points;
+            float radiusSquared=radius*radius;
+            short[] field=edits.TryGetValue(id,out var part) ? part.field : intact;
+            weight=0;
+            bool touched=false, geometry=false;
+            for (int k=Slab;k<Samples-Slab;k++)
+            {
+                ref readonly var point=ref points[k];
+                float dx=point.x-p.x,dy=point.y-p.y,dz=point.z-p.z;
+                float d2=dx*dx+dy*dy+dz*dz;
+                if (d2>radiusSquared) continue;
+                if (Mathf.Abs(point.normalized.y)>latitude) continue;
+                int old=field[k];
+                int cut=Mathf.RoundToInt((Mathf.Sqrt(d2)-radius)*Units);
+                // Keep samples outside the sphere intact and never refreeze.
+                int value=Mathf.Max(cut,old-heat);
+                if (value==0) value=-1;
+                if (value>=old) continue;
+                if (part==null)
+                {
+                    part=Activate(id);
+                    field=part.field;
+                }
+                field[k]=(short)value;
+                touched=true;
+                // Marching Cubes only uses densities on edges crossing zero.
+                // Heating a buried sample still changes the save and the replay.
+                if (!geometry)
+                {
+                    bool solid=value>0;
+                    geometry=(old>0)!=solid || (field[k-Slab]>0)!=solid || (field[k+Slab]>0)!=solid ||
+                        (k%Width>0 && (field[k-1]>0)!=solid) ||
+                        (k%Width<Cells && (field[k+1]>0)!=solid) ||
+                        (k%Slab>=Width && (field[k-Width]>0)!=solid) ||
+                        (k%Slab<Slab-Width && (field[k+Width]>0)!=solid);
+                }
+                if (old>0 && value<0)
+                {
+                    int xy=k%Slab;
+                    float wx=xy%Width==0 || xy%Width==Cells ? .5f : 1;
+                    float wy=xy/Width==0 || xy/Width==Cells ? .5f : 1;
+                    weight+=wx*wy;
+                }
+            }
+            if (geometry) Schedule(id);
+            return touched;
+        }
+
+        internal void Replay(int id,Vector3 point,float radius,int heat)
+        {
+            if ((uint)id>=blocks.Length) throw new InvalidDataException();
+            CarveBlock(id,point,radius,heat,out _);
+        }
+
+        private void Schedule(int id)
+        {
+            if (edits[id].scheduled) return;
+            edits[id].scheduled=true;
+            dirty.Enqueue(id);
+        }
+
+        private void Rebuild(int id)
+        {
+            var grid=Grid(id);
+            var part=edits[id];
+            part.scheduled=false;
+            if (part.mesh==null) MakePart(true,part);
+            part.collider.sharedMesh=null;
+            builder.Build(part.mesh,grid.points,grid.uv,part.field);
+            part.Publish();
+            if (!part.published)
+            {
+                part.published=true;
+                dirtyPages.Add(id/PageSize);
+            }
+        }
+
+        private void PublishChanges()
+        {
             foreach (int i in dirtyPages) PublishPage(i);
             dirtyPages.Clear();
-            foreach (int id in dirty)
+        }
+
+        // Host physics is authoritative for everyone, even outside the camera.
+        internal void Flush()
+        {
+            while (dirty.Count>0) Rebuild(dirty.Dequeue());
+            foreach (int id in distant) Rebuild(id);
+            distant.Clear();
+            PublishChanges();
+        }
+
+        // Guests always receive the complete density field. Near the player
+        // keep collisions current in every direction. Elsewhere combine edits
+        // until visible, retaining the previous collider until its replacement.
+        internal bool FlushNearby(Vector3 eye,Camera camera,double deadline)
+        {
+            const float near=22;
+            bool Near(int id) => blocks[id].bounds.SqrDistance(eye)<=near*near;
+            bool revisit=distant.Count>0 && (Time.unscaledTime>=nextVisible ||
+                (eye-lastEye).sqrMagnitude>4);
+            if (revisit)
             {
-                Grid(id);
-                var part=edits[id];
-                part.collider.sharedMesh=null;
-                builder.Build(part.mesh,points,uv,part.field);
-                part.Publish();
+                lastEye=eye;
+                nextVisible=Time.unscaledTime+.12f;
+                for(int i=distant.Count-1;i>=0;i--)
+                {
+                    int id=distant[i];
+                    if (!Near(id)) continue;
+                    dirty.Enqueue(id);
+                    distant[i]=distant[^1];
+                    distant.RemoveAt(distant.Count-1);
+                }
             }
-            dirty.Clear();
+            while (dirty.Count>0)
+            {
+                int id=dirty.Dequeue();
+                if (!Near(id)) { distant.Add(id); continue; }
+                Rebuild(id);
+                if (Time.realtimeSinceStartupAsDouble>=deadline) break;
+            }
+            if (revisit && camera && dirty.Count==0 && Time.realtimeSinceStartupAsDouble<deadline)
+            {
+                GeometryUtility.CalculateFrustumPlanes(camera.projectionMatrix*camera.worldToCameraMatrix*
+                    planet.transform.localToWorldMatrix,frustum);
+                var viewer=planet.transform.InverseTransformPoint(camera.transform.position);
+                int keep=0;
+                for (int i=0;i<distant.Count;i++)
+                {
+                    int id=distant[i];
+                    var box=blocks[id].bounds;
+                    if (!GeometryUtility.TestPlanesAABB(frustum,box) || BehindPlanet(viewer,box))
+                    {
+                        distant[keep++]=id;
+                        continue;
+                    }
+                    Rebuild(id);
+                    if (Time.realtimeSinceStartupAsDouble<deadline) continue;
+                    // Finish the rest next frame without starving new edits.
+                    nextVisible=0;
+                    while (++i<distant.Count) distant[keep++]=distant[i];
+                    break;
+                }
+                distant.RemoveRange(keep,distant.Count-keep);
+            }
+            PublishChanges();
+            return dirty.Count==0;
+        }
+
+        private static bool BehindPlanet(Vector3 viewer,Bounds box)
+        {
+            // Only cull if the entire bundle of sightlines crosses solid ground.
+            Vector3 ray=box.center-viewer;
+            float t=Mathf.Clamp01(-Vector3.Dot(viewer,ray)/Mathf.Max(.001f,ray.sqrMagnitude));
+            float core=PlanetLayout.Datum+PlanetLayout.MinHeight-.5f-box.extents.magnitude;
+            return (viewer+ray*t).sqrMagnitude<core*core;
         }
 
         // Look down from orbit. Only count consecutive empty samples from the
@@ -366,11 +541,13 @@ namespace LittlePlanet.PlanetSystem
             w.Write(ushort.MaxValue);
         }
 
-        internal void ReadBlock(BinaryReader r)
+        internal void ReadBlock(BinaryReader r,bool inspect=false)
         {
             int id=r.ReadInt32();
             if ((uint)id>=blocks.Length) throw new InvalidDataException();
             var field=Activate(id).field;
+            // An absolute repair may restore intact samples when a fragment lands.
+            Array.Copy(intact,field,Samples);
             int end=0;
             for (;;)
             {
@@ -381,7 +558,8 @@ namespace LittlePlanet.PlanetSystem
                 end=start+count;
                 for (int i=start;i<end;i++) field[i]=r.ReadInt16();
             }
-            dirty.Add(id);
+            Schedule(id);
+            if (inspect) Inspect(id);
         }
 
         internal double Removed { get=>removed; set=>removed=value; }

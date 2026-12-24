@@ -28,6 +28,8 @@ namespace LittlePlanet.PlanetSystem
     {
         private const byte State=80, Loaded=81, Return=82, Data=83, Board=84, Globe=85, Purchase=86;
         internal CrewResearch Lab { get; private set; }=new();
+        internal ShiftStats Stats { get; private set; }=new();
+        internal event Action Purchased;
         private readonly ISurfaceLink transport;
         private readonly HashSet<ulong> ready=new();
         private readonly HashSet<ulong> sentGlobe=new();
@@ -91,13 +93,29 @@ namespace LittlePlanet.PlanetSystem
             }
             if (where==Stage.Menu) Shift=0;
             Change(where,visit+1);
+            if (where==Stage.Planet)
+            {
+                Stats.Credit(LocalPeerId,0);
+                foreach (ulong peer in transport.ConnectedPeers) Stats.Credit(peer,0);
+            }
+        }
+
+        internal void Restore(WorldSave save)
+        {
+            if (!Leader || Target!=Stage.Hub || arrived) throw new InvalidOperationException();
+            Shift=save.Shift;
+            Duration=save.Duration;
+            Lab=save.Lab;
+            Progress=save.Progress;
+            GlobeMap=save.Globe;
         }
 
         private void Change(Stage where,uint serial)
         {
+            if (where!=Stage.Hub || Target!=Stage.End) GlobeMap=null;
             Target=where;
+            Stats=new ShiftStats();
             sentGlobe.Clear();
-            GlobeMap=null;
             if (where==Stage.Menu)
             {
                 Progress=default;
@@ -164,6 +182,7 @@ namespace LittlePlanet.PlanetSystem
         {
             if (!CanPurchase(item) || !Lab.Buy(item,expectedLevel)) return false;
             if (item==Research.Duration) Duration+=CrewResearch.ExtraSeconds;
+            Purchased?.Invoke();
             nextStatus=0;
             return true;
         }
@@ -175,6 +194,7 @@ namespace LittlePlanet.PlanetSystem
             if (Leader && Target==Stage.Planet && Remaining<=0)
             {
                 if (surface!=null) Lab.Settle(surface);
+                Stats.Settle(Lab.BaseReward+Lab.BonusReward);
                 Target=Stage.End;
                 nextStatus=0;
             }
@@ -205,7 +225,7 @@ namespace LittlePlanet.PlanetSystem
         // enqueue will be retried on the next loaded/boarding heartbeat.
         private void PeerArrived(ulong sender)
         {
-            ready.Add(sender);
+            if (ready.Add(sender) && Target==Stage.Planet) Stats.Credit(sender,0);
             if (Target==Stage.Hub && GlobeMap!=null && !sentGlobe.Contains(sender) &&
                 transport.SendTo(sender,Packet(Globe,GlobeMap),true)) sentGlobe.Add(sender);
         }
@@ -248,6 +268,7 @@ namespace LittlePlanet.PlanetSystem
                 w.Write((byte)ReturnCount);
                 w.Write((byte)PlayerCount);
                 Lab.Write(w,Target==Stage.End);
+                if (Target is Stage.Planet or Stage.End) Stats.Write(w);
                 if (Target==Stage.Hub)
                 {
                     w.Write(Progress.Melted);
@@ -281,11 +302,24 @@ namespace LittlePlanet.PlanetSystem
                 int votes=r.ReadByte(),players=r.ReadByte();
                 int passengerBytes=packet.Length-20-CrewResearch.Bytes(stage==Stage.End);
                 if (stage==Stage.Hub) passengerBytes-=3*sizeof(float);
+                int rows=0;
+                if (stage is Stage.Planet or Stage.End)
+                {
+                    if (passengerBytes<=0 || passengerBytes%ShiftStats.RowBytes!=0) return;
+                    rows=passengerBytes/ShiftStats.RowBytes;
+                    passengerBytes=0;
+                }
                 if (stage<Stage.Hub || stage>Stage.End || shift<0 || duration<1 || duration>86400 ||
                     players<1 || players>PlanetSteamSession.PlayerLimit || votes>players ||
                     passengerBytes<0 || passengerBytes%8!=0 || passengerBytes>players*8 ||
                     (stage!=Stage.Hub && passengerBytes!=0) || !(time>=0 && time<=duration)) return;
                 if (!Lab.Read(r,stage==Stage.End)) return;
+                ShiftStats stats=null;
+                if (rows>0)
+                {
+                    stats=ShiftStats.Read(r,rows,stage==Stage.End ? Lab.BaseReward+Lab.BonusReward : 0);
+                    if (stats==null) return;
+                }
                 var progress=Progress;
                 if (stage==Stage.Hub)
                 {
@@ -296,6 +330,7 @@ namespace LittlePlanet.PlanetSystem
                 }
                 if (serial!=visit) Change(stage,serial);
                 else Target=stage;
+                if (stats!=null) Stats=stats;
                 Progress=progress;
                 Shift=shift;
                 Duration=duration;
@@ -343,6 +378,9 @@ namespace LittlePlanet.PlanetSystem
             else if (type==Data && ready.Contains(sender) && packet.Length>5)
                 Received?.Invoke(sender,r.ReadBytes(packet.Length-5));
         }
+
+        internal bool CanStreamIce(ulong peer) =>
+            transport is not PlanetSteamSession steam || steam.CanStreamIce(peer);
 
         public bool Send(byte[] packet,bool reliable) =>
             arrived && ready.Count>0 && transport.Send(Packet(Data,packet),reliable);

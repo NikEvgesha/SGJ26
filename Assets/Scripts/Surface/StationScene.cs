@@ -53,6 +53,7 @@ namespace LittlePlanet.PlanetSystem
             Cursor.visible=true;
             if (mainMenu)
             {
+                MonitorChoice.Restore();
                 Home();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 Debug.Log($"[LittlePlanet] Main menu ready. Scene={gameObject.scene.name} index={gameObject.scene.buildIndex}");
@@ -62,7 +63,8 @@ namespace LittlePlanet.PlanetSystem
             {
                 crew=new StationCrew(link,transform);
                 playerView=new PlayerView(transform,view.Camera,true);
-                deckEye=new Vector3(link.Leader ? 0 : -1-(int)(steam.LocalPeerId%3),StationView.EyeHeight,-5.15f);
+                int slot=steam.SpawnSlot;
+                deckEye=new Vector3(((slot+1)/2)*(slot%2==0 ? 1.15f : -1.15f),StationView.EyeHeight,-5.15f);
                 PlaceDeckCamera();
                 ShowProgress(link.Progress);
                 DeckHud();
@@ -190,10 +192,11 @@ namespace LittlePlanet.PlanetSystem
         private void Pause()
         {
             Panel("Экипаж",570,620);
-            Caption(page,(steam.GetPersonaName(steam.LocalPeerId) ?? "Игрок")+"    ·    ты",0,177,500,18);
-            int i=0;
-            foreach (var id in crew.Players)
-                Caption(page,steam.GetPersonaName(id) ?? "Игрок",0,137-39*i++,500,18,Ice);
+            void Seat(string name,int seat) =>
+                Caption(page,name,seat%2==0 ? -120 : 120,176-38*(seat/2),222,17,seat==0 ? Gold : Ice);
+            Seat((steam.GetPersonaName(steam.LocalPeerId) ?? "Игрок")+"    ·    ты",0);
+            int i=1;
+            foreach (var id in crew.Players) Seat(steam.GetPersonaName(id) ?? "Игрок",i++);
             if (steam.HasLobby)
             {
                 if (steam.IsHost)
@@ -208,8 +211,14 @@ namespace LittlePlanet.PlanetSystem
             }
             else Caption(page,"Одиночная игра",0,-2,460,17,Ice);
             Choice("Продолжить",0,-90,464,ClearPage,true);
+            Choice("Настройки",link.Leader ? -120 : 0,-154,link.Leader ? 224 : 464,Options);
+            if (link.Leader)
+                Choice("Сохранить мир",120,-154,224,()=>{
+                    run.SaveWorld();
+                    notice.text=run.SaveMessage;
+                });
             Choice("В главное меню",0,-253,464,run.Leave);
-            notice.text="Выход завершит текущую сессию";
+            notice.text=link.Leader ? run.SaveMessage ?? "Автосохранение после смены и покупок" : "Мир сохраняется у хоста";
         }
 
         private void PlaceDeckCamera()
@@ -282,7 +291,7 @@ namespace LittlePlanet.PlanetSystem
                 lastCount=crew.Count;
                 UpdateBalance();
                 string shift=$"Смена   {link.Shift+1:00}   ·   {link.Duration} с";
-                stationCount.text=link.Aboard ? shift : $"Экипаж   {lastCount} / 4       {shift}";
+                stationCount.text=link.Aboard ? shift : $"Экипаж   {lastCount} / {steam.MaxPlayers}       {shift}";
             }
             footHud.gameObject.SetActive(page==null && !link.Aboard);
             boarding.gameObject.SetActive(page==null && link.Aboard);

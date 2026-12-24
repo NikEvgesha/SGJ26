@@ -144,7 +144,7 @@ namespace LittlePlanet.PlanetSystem
             return true;
         }
 
-        internal void Thaw(Vector3 point,Vector3 look,float dt,HashSet<int> changed,HeatTool tool)
+        internal double Thaw(Vector3 point,Vector3 look,float dt,HashSet<int> changed,HeatTool tool)
         {
             // The barrel sits below eye level. Bias horizontal cuts down to
             // clear boot space, otherwise each new cut raises the tunnel floor.
@@ -159,8 +159,9 @@ namespace LittlePlanet.PlanetSystem
                 float assist=Mathf.InverseLerp(.18f,.05f,Mathf.Abs(slope));
                 point+=radial*(Mathf.Clamp(lift,0,.65f)*assist);
             }
-            if (!Volume.Carve(point,dt*2*tool.Power/seconds,changed,out var melted,tool.Radius) || melted<=0) return;
+            if (!Volume.Carve(point,dt*2*tool.Power/seconds,changed,out var melted,tool.Radius) || melted<=0) return 0;
             planet.SetEquatorMelt(Volume.MeltFraction);
+            return melted;
         }
     }
 }

@@ -32,13 +32,36 @@ namespace LittlePlanet.PlanetSystem
         private readonly ExpeditionLink link;
         private readonly Planet planet;
         private readonly HashSet<int> changed = new();
-        private const int BatchSize=8;
+        private readonly HashSet<int> moved=new();
+        private float nextCheck;
+        private bool sentFire;
+        private const int BatchSize=8, MaxStrokes=128, MaxBlocksPerStroke=128;
+        private readonly List<IceVolume.Stroke> cuts=new();
+        private readonly Queue<byte[]> received=new();
+        private bool finishing;
+        private readonly IceVolume source;
+        private readonly Camera view;
         private const int PoseBytes=7*sizeof(float)+2;
         private sealed class Outbox
         {
             public bool first=true, ready;
             public readonly Queue<int> queue=new();
             public readonly HashSet<int> pending=new();
+
+            public readonly List<IceVolume.Stroke> cuts=new();
+
+            public void Append(List<IceVolume.Stroke> batch)
+            {
+                foreach (var cut in batch)
+                {
+                    if (first || cut.Blocks.Length>MaxBlocksPerStroke) Include(cut.Blocks);
+                    else cuts.Add(cut);
+                }
+                // A slow connection cannot retain unbounded command history.
+                if (cuts.Count<=MaxStrokes) return;
+                foreach (var cut in cuts) Include(cut.Blocks);
+                cuts.Clear();
+            }
 
             public void Include(IEnumerable<int> ids)
             {
@@ -63,11 +86,18 @@ namespace LittlePlanet.PlanetSystem
             this.planet=planet;
             this.link=link;
             link.Received+=Receive;
+            source=planet.Ice.Volume;
+            view=planet.GetComponent<SurfaceSession>()?.View;
+            if (link.IsHost && link.LobbyId!=0) source.Carved+=cuts.Add;
             Ready=true;
             CheckRoom();
         }
 
-        public void Dispose() => link.Received-=Receive;
+        public void Dispose()
+        {
+            link.Received-=Receive;
+            source.Carved-=cuts.Add;
+        }
 
         internal void CheckRoom()
         {
@@ -75,9 +105,13 @@ namespace LittlePlanet.PlanetSystem
             room=link.LobbyId;
             Ready=room==0 || link.IsHost;
             peers.Clear();
-            loading=false;
+            loading=finishing=false;
+            received.Clear();
+            cuts.Clear();
             heatTime=0;
             changed.Clear();
+            moved.Clear();
+            nextCheck=0;
             Others.Clear();
             lastInput.Clear();
             sequence=lastCrew=0;
@@ -86,6 +120,7 @@ namespace LittlePlanet.PlanetSystem
         internal void Step(SurfacePose local, float dt)
         {
             CheckRoom();
+            if (room!=0 && !link.IsHost) ApplySnow(local.Eye);
             if (!Ready) return;
             float now=Time.unscaledTime;
             if (room==0 || link.IsHost)
@@ -102,21 +137,33 @@ namespace LittlePlanet.PlanetSystem
                 heatTime+=dt;
                 if (heatTime>=1f/30)
                 {
-                    if (local.firing) Heat(local,heatTime);
-                    foreach (var other in Others.Values)
-                        if (other.firing && now-other.received<.24f) Heat(other,heatTime);
+                    if (local.firing) Heat(link.LocalPeerId,local,heatTime);
+                    foreach (var pair in Others)
+                        if (pair.Value.firing && now-pair.Value.received<.24f) Heat(pair.Key,pair.Value,heatTime);
+                    if (now>=nextCheck)
+                    {
+                        nextCheck=now+.10f;
+                        planet.Ice.Volume.Settle(local,Others,moved);
+                        if (moved.Count>0)
+                        {
+                            foreach (var peer in peers.Values) peer.Include(moved);
+                            moved.Clear();
+                        }
+                    }
                     planet.Ice.Volume.Flush();
                     heatTime=0;
                 }
                 if (room==0) { changed.Clear(); return; }
             }
-            if (now<nextSend) return;
+            if (now<nextSend && (link.IsHost || sentFire==local.firing)) return;
             nextSend=now+.05f;
             if (!link.IsHost)
             {
+                sentFire=local.firing;
                 link.Send(Poses(local),false);
                 return;
             }
+            byte[] broadcast=null;
             foreach (ulong id in link.ConnectedPeers)
             {
                 if (!peers.TryGetValue(id,out var peer))
@@ -124,10 +171,11 @@ namespace LittlePlanet.PlanetSystem
                     peers[id]=peer=new Outbox();
                     peer.Include(planet.Ice.Volume.Modified);
                 }
-                else peer.Include(changed);
-                if (peer.first || peer.queue.Count>0) SendSnow(id,peer,local);
+                else peer.Append(cuts);
+                if (peer.first || peer.queue.Count>0 || peer.cuts.Count>0) SendSnow(id,peer,local,ref broadcast);
             }
             changed.Clear();
+            cuts.Clear();
             if (peers.Count>0) link.Send(Poses(local),false);
         }
 
@@ -137,19 +185,27 @@ namespace LittlePlanet.PlanetSystem
             return false;
         }
 
-        private void Heat(SurfacePose pose,float dt)
+        private void Heat(ulong player,SurfacePose pose,float dt)
         {
             var ice=planet.Ice;
             var tool=link.Lab.Tool(pose.lance);
             if (ice.Aim(pose.Eye,pose.look,out var hit,out bool allowed,tool.Reach) && allowed)
-                ice.Thaw(hit,pose.look,dt,changed,tool);
+                link.Stats.Credit(player,ice.Thaw(hit,pose.look,dt,changed,tool));
         }
 
-        // Even a worst-case batch fits the transport limit. Coalesce edits to
-        // queued blocks, and keep the queue intact on reliable send failure.
-        private void SendSnow(ulong id,Outbox peer,SurfacePose host)
+        // Initial sync and repair packets carry complete blocks. Live packets carry
+        // only host-approved cuts. A block awaiting its baseline already includes
+        // every cut up to the tick it is sent, so skip those IDs in the replay.
+        private void SendSnow(ulong id,Outbox peer,SurfacePose host,ref byte[] broadcast)
         {
-            using var stream=new MemoryStream();
+            if (!link.CanStreamIce(id)) return;
+            bool shared=!peer.first && peer.queue.Count==0 && peer.cuts.Count==cuts.Count;
+            if (shared && broadcast!=null)
+            {
+                if (link.SendTo(id,broadcast,true)) peer.cuts.Clear();
+                return;
+            }
+            using var stream=new MemoryStream(1024);
             using var w=new BinaryWriter(stream);
             w.Write((byte)(peer.first ? Kind.Snapshot : Kind.Snow));
             if (peer.first)
@@ -158,19 +214,38 @@ namespace LittlePlanet.PlanetSystem
                 w.Write(planet.MountainSeed);
                 Write(w,host.up);
             }
-            int count=Math.Min(BatchSize,peer.queue.Count);
-            w.Write(count==peer.queue.Count);
             w.Write(planet.Ice.Volume.Removed);
-            w.Write(count);
+            w.Write((ushort)peer.cuts.Count);
+            foreach (var cut in peer.cuts)
+            {
+                Write(w,cut.Point);
+                w.Write(cut.Radius);
+                w.Write(cut.Heat);
+                int count=cut.Blocks.Length;
+                if (peer.pending.Count!=0)
+                    foreach (int block in cut.Blocks) if (peer.pending.Contains(block)) count--;
+                w.Write((ushort)count);
+                foreach (int block in cut.Blocks)
+                    if (!peer.pending.Contains(block)) w.Write((ushort)block);
+            }
+            long header=stream.Position;
+            w.Write(false);
+            w.Write((byte)0);
             int sent=0;
             foreach (int index in peer.queue)
             {
                 planet.Ice.Volume.WriteBlock(w,index);
-                if (++sent==count) break;
+                if (++sent==BatchSize || stream.Length>=8192) break;
             }
-            if (!link.SendTo(id,stream.ToArray(),true)) return;
+            stream.Position=header;
+            w.Write(sent==peer.queue.Count);
+            w.Write((byte)sent);
+            var payload=stream.ToArray();
+            if (shared) broadcast=payload;
+            if (!link.SendTo(id,payload,true)) return;
             peer.first=false;
-            for (int i=0;i<count;i++) peer.pending.Remove(peer.queue.Dequeue());
+            peer.cuts.Clear();
+            for (int i=0;i<sent;i++) peer.pending.Remove(peer.queue.Dequeue());
             if (peer.queue.Count==0) peer.ready=true;
         }
 
@@ -257,15 +332,8 @@ namespace LittlePlanet.PlanetSystem
                     Others[sender]=pose;
                     return;
                 }
-                if (kind==Kind.Snapshot && !Ready)
-                {
-                    int seed=r.ReadInt32(), mountains=r.ReadInt32();
-                    landing=Direction(r);
-                    loading=true;
-                    planet.LoadSurface(seed,mountains);
-                    ReadSnow(r);
-                }
-                else if ((Ready || loading) && kind==Kind.Snow) ReadSnow(r);
+                if ((kind==Kind.Snapshot && !Ready) || kind==Kind.Snow)
+                    received.Enqueue(packet);
                 else if (Ready && kind==Kind.Crew)
                 {
                     uint seq=r.ReadUInt32();
@@ -288,22 +356,61 @@ namespace LittlePlanet.PlanetSystem
             }
         }
 
-        private void ReadSnow(BinaryReader r)
+        // Steam can deliver an entire burst in one Update. Fold nearby changes
+        // together before cooking colliders, and share the work across frames.
+        private void ApplySnow(Vector3 eye)
         {
-            bool last=r.ReadBoolean();
-            double removed=r.ReadDouble();
-            int count=r.ReadInt32();
-            if ((uint)count>BatchSize || !(removed>=0 && removed<double.MaxValue))
-                throw new InvalidDataException();
             var volume=planet.Ice.Volume;
-            for (int i=0;i<count;i++) volume.ReadBlock(r);
-            volume.Flush();
-            volume.Removed=removed;
-            planet.SetEquatorMelt(volume.MeltFraction);
-            if (last && loading)
+            double start=Time.realtimeSinceStartupAsDouble;
+            bool applied=false;
+            while (!finishing && received.Count>0)
+            {
+                byte[] packet=received.Dequeue();
+                try
+                {
+                    using var r=new BinaryReader(new MemoryStream(packet,false));
+                    if ((Kind)r.ReadByte()==Kind.Snapshot)
+                    {
+                        int seed=r.ReadInt32(), mountains=r.ReadInt32();
+                        landing=Direction(r);
+                        planet.LoadSurface(seed,mountains);
+                        volume=planet.Ice.Volume;
+                        loading=true;
+                    }
+                    if (!Ready && !loading) continue;
+                    double removed=r.ReadDouble();
+                    int strokes=r.ReadUInt16();
+                    if (strokes>MaxStrokes || !(removed>=0 && removed<double.MaxValue))
+                        throw new InvalidDataException();
+                    for (int i=0;i<strokes;i++)
+                    {
+                        Vector3 point=new(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
+                        float radius=r.ReadSingle();
+                        int heat=r.ReadInt32(), count=r.ReadUInt16();
+                        if (!(radius>0 && radius<=4 && point.sqrMagnitude<1000000) || heat<=0 || count>MaxBlocksPerStroke)
+                            throw new InvalidDataException();
+                        for (int j=0;j<count;j++) volume.Replay(r.ReadUInt16(),point,radius,heat);
+                    }
+                    bool last=r.ReadBoolean();
+                    int blocks=r.ReadByte();
+                    if (blocks>BatchSize) throw new InvalidDataException();
+                    for (int i=0;i<blocks;i++) volume.ReadBlock(r);
+                    volume.Removed=removed;
+                    applied=true;
+                    if (last && loading) finishing=true;
+                }
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException)
+                {
+                    Debug.LogWarning("Ignored incomplete ice update.");
+                }
+                if (Time.realtimeSinceStartupAsDouble-start>=.0015) break;
+            }
+            if (applied) planet.SetEquatorMelt(volume.MeltFraction);
+            if (!Ready && loading) eye=landing*(planet.Radius+2f);
+            if (volume.FlushNearby(eye,view,start+.004) && finishing)
             {
                 Ready=true;
-                loading=false;
+                loading=finishing=false;
                 Land?.Invoke(landing);
             }
         }

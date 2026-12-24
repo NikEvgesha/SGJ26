@@ -1,5 +1,9 @@
 Shader "LittlePlanet/CaveIce"
 {
+    Properties
+    {
+        _Latitude("Equatorial limit (sine)",Float)=0.258819
+    }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
@@ -11,6 +15,9 @@ Shader "LittlePlanet/CaveIce"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            CBUFFER_START(UnityPerMaterial)
+                float _Latitude;
+            CBUFFER_END
 
             struct Output
             {
@@ -18,6 +25,7 @@ Shader "LittlePlanet/CaveIce"
                 float3 world : TEXCOORD0;
                 half3 normal : TEXCOORD1;
                 float2 snow : TEXCOORD2;
+                float3 local : TEXCOORD3;
             };
 
             Output Vert(float3 position : POSITION, float3 normal : NORMAL, float2 snow : TEXCOORD0)
@@ -27,6 +35,7 @@ Shader "LittlePlanet/CaveIce"
                 o.clip = TransformWorldToHClip(o.world);
                 o.normal = TransformObjectToWorldNormal(normal);
                 o.snow = snow;
+                o.local = position;
                 return o;
             }
 
@@ -50,9 +59,15 @@ Shader "LittlePlanet/CaveIce"
                 half seam=1-smoothstep(.002,.026+fwidth(i.snow.y),i.snow.y);
                 half bands=pow(.5+.5*cos(depth*21+ripple),6);
                 half grain=(Hash(floor(p*240))-.5)*saturate(1-length(delta)*.22);
-                half3 ice=lerp(half3(.09,.60,.76),half3(.016,.14,.31),saturate(depth*.55));
-                ice+=bands*half3(.025,.065,.09);
-                half3 albedo=lerp(ice,half3(.76,.91,1)-seam*half3(.24,.18,.1),snow);
+                // Use the same planet-local latitude as the raycast, including cave walls.
+                float latitude=abs(normalize(i.local).y)-_Latitude;
+                float width=max(.0006,fwidth(latitude)*.6);
+                half hard=smoothstep(-width,width,latitude);
+                half3 shallow=lerp(half3(.09,.60,.76),half3(.31,.24,.68),hard);
+                half3 deep=lerp(half3(.016,.14,.31),half3(.095,.045,.245),hard);
+                half3 frost=lerp(half3(.76,.91,1),half3(.38,.39,.83),hard);
+                half3 ice=lerp(shallow,deep,saturate(depth*.55))+bands*half3(.025,.065,.09);
+                half3 albedo=lerp(ice,frost-seam*half3(.20,.15,.1),snow);
                 Light sun=GetMainLight();
                 half daylight=saturate(dot(n,sun.direction)) * lerp(.28,1,snow);
                 half lamp=saturate(dot(n,v))/(1+.45*dot(delta,delta));
