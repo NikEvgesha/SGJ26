@@ -11,7 +11,7 @@ function serial(fn){
   queue=p.catch(()=>{})
   return p
 }
-const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/Cave.png':'Cave.png','/Station.png':'Station.png','/ThirdPerson.png':'ThirdPerson.png','/StationProgressNear.png':'StationProgressNear.png'}
+const files={'/devlog.js':'devlog.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/Cave.png':'Cave.png','/Station.png':'Station.png','/ThirdPerson.png':'ThirdPerson.png','/StationProgressNear.png':'StationProgressNear.png'}
 http.createServer(async(req,res)=>{
   const json=(o,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(o))}
   res.setHeader('Cache-Control','no-store')
@@ -25,6 +25,9 @@ http.createServer(async(req,res)=>{
       res.setHeader('Content-Type',f.endsWith('png')?'image/png':f.endsWith('css')?'text/css':f.endsWith('js')?'text/javascript':'text/html; charset=utf-8')
       return res.end(await readFile(new URL(f,import.meta.url)))
     }
+    if(req.method==='GET'&&req.url==='/api/devlog'){
+      return json(await repo.devlog())
+    }
     if(req.method==='GET'&&['/api','/api/refresh'].includes(req.url)){
       return await serial(async()=>{
         if(req.url==='/api/refresh'||Date.now()-last>10000){
@@ -37,7 +40,7 @@ http.createServer(async(req,res)=>{
     if(req.method!=='POST'||req.url!=='/api'||req.headers['content-type']!=='application/json')return json({},404)
     let buf=''
     req.setEncoding('utf8')
-    for await(const part of req){buf+=part;if(buf.length>50000)return json({},413)}
+    for await(const part of req){buf+=part;if(buf.length>200000)return json({},413)}
     const op=JSON.parse(buf)
     return await serial(async()=>{data=await repo.update(op);last=Date.now();json(snapshot())})
   }catch(err){

@@ -2,7 +2,9 @@ const $=s=>document.querySelector(s), modal=$('#modal'), actor=$('#actor')
 const h=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const time=t=>t?new Date(t).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'—'
 const options=(a,x)=>a.map(k=>`<option ${k===x?'selected':''} value="${h(k)}">${h(k)||'—'}</option>`).join('')
-const pages={board:['Доска задач','+ Задача'],crew:['Сеансы ИИ'],concept:['Концепция игры','+ Раздел'],road:['Роадмап','+ Этап'],log:['История']}
+import {devlog} from './devlog.js'
+const blog=devlog({h,time,toast,write,actor,modal})
+const pages={devlog:['Девблог','+ Новый выпуск'],board:['Доска задач','+ Задача'],crew:['Сеансы ИИ'],concept:['Концепция игры','+ Раздел'],road:['Роадмап','+ Этап'],log:['История']}
 let data,page,drag,busy=false,reading=false,timer
 function toast(msg){
   if(modal.open){modal.querySelector('.notice').textContent=msg;return}
@@ -66,6 +68,7 @@ function render(){
  $('#filters').style.display=page==='board'?'flex':'none'
  $('#live').textContent='● ИИ сейчас · '+data.sessions.length
  let out=''
+ if(page==='devlog')return blog.show(data)
  if(page==='board'){
   let owner=$('#owner').value,q=$('#q').value.toLowerCase()
   let list=data.tasks.filter(t=>(!owner||owner===(t.owner||'-'))&&[t.title,t.body,t.area,t.id,t.version].join(' ').toLowerCase().includes(q)).sort((a,b)=>a.priority.localeCompare(b.priority)||b.updated-a.updated)
@@ -136,11 +139,11 @@ document.onclick=e=>{
    if(s)write({action,id:s.id,sid:s.sid,resource:d.object})
  }
 }
-$('#add').onclick=()=>edit({},page==='board'?'task':page==='road'?'stage':'note')
+$('#add').onclick=()=>page==='devlog'?blog.open():edit({},page==='board'?'task':page==='road'?'stage':'note')
 $('#q').oninput=$('#owner').onchange=render
 actor.onchange=()=>{localStorage.member=actor.value;render()}
 $('#live').onclick=()=>location.hash='crew'
-$('#refresh').onclick=()=>refresh(true)
+$('#refresh').onclick=()=>{if(page==='devlog')blog.update(true);refresh(true)}
 document.ondragstart=e=>{
  const t=e.target.closest('[data-task]')
  if(t){drag=taskBy(t.dataset.task);e.dataTransfer.setData('text/plain',drag.id)}

@@ -33,3 +33,16 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0}.entry{padding:12px;b
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#193449;padding:14px 22px;border-radius:10px;border:1px solid var(--ice)}
 .notice{margin:12px 0;color:var(--orange)}.road{border-left:4px solid var(--ice)}
 @media(max-width:850px){.gallery,.grid,.fields{grid-template-columns:1fr}nav{order:3;flex-basis:100%;gap:2px}header{justify-content:space-between}.bar h1{width:100%}main{padding:18px 4vw}.board{grid-template-columns:repeat(5,260px)}#live{margin:0}}
+
+.journal{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(295px,1fr);gap:26px}
+.journal>section,.journal>aside{min-width:0}.journal .row{align-items:end}
+.journal #find{margin:14px 0;width:100%}.journal #numbers{white-space:pre-wrap}
+#sources,#refs{max-height:55vh;overflow:auto;scrollbar-gutter:stable}
+#refs{max-height:21vh;overflow-wrap:anywhere}
+.source{display:flex;gap:15px;padding:12px 14px;background:var(--panel);border-bottom:1px solid var(--line);align-items:center;overflow-wrap:anywhere}
+.source:has(:checked){background:#19354a}
+.source a,.source button{font:13px monospace;color:var(--ice);padding:2px 5px}
+.source label{font-size:15px;color:inherit;cursor:pointer;padding:5px 0}
+.source input{accent-color:var(--ice);width:17px;height:17px;flex-shrink:0}
+#episodes{display:grid;gap:12px}#episodes h3{margin:5px 0}
+@media(max-width:900px){.journal{grid-template-columns:1fr}}

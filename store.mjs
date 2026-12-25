@@ -45,5 +45,17 @@ export function repository(cwd){
       return next
     }
   }
-  return {sync,update,local:async()=>JSON.parse(await readFile(cwd+'/board.json','utf8'))}
+  async function devlog(){
+    let offline=false
+    try{await run('fetch','--quiet','--no-tags','--no-write-fetch-head','origin','refs/heads/master:refs/remotes/origin/master')}
+    catch{offline=true}
+    const output=await run('log','-z','--format=%H%x00%ct%x00%an%x00%s','origin/master','--')
+    const fields=output.split('\0'),commits=[]
+    for(let i=0;i+3<fields.length;i+=4){
+      const [key,ts,author,title]=fields.slice(i,i+4)
+      commits.push({key,at:Number(ts)*1000,author:author.slice(0,160)||'Git',title:title.slice(0,600)||'Без описания'})
+    }
+    return {offline,commits}
+  }
+  return {devlog,sync,update,local:async()=>JSON.parse(await readFile(cwd+'/board.json','utf8'))}
 }
