@@ -22,6 +22,7 @@ namespace LittlePlanet.PlanetSystem
         private Vector3 deckEye;
         private RectTransform canvas, page, beacon, deckHeader;
         private TMP_Text notice, marker, stationCount;
+        private const float WalkSpeed=3.65f;
         private float pitch=-10,yaw;
         private float deckCrouch, jumpHeight, jumpSpeed;
         private int lastCount, lastRange=-1;
@@ -64,6 +65,7 @@ namespace LittlePlanet.PlanetSystem
             {
                 playerView=new PlayerView(transform,view.Camera,true);
                 DeckHud();
+                SetupClub();
                 EnterHub();
             }
         }
@@ -75,25 +77,43 @@ namespace LittlePlanet.PlanetSystem
 
         private void OnDisable()
         {
+            if (terminalActive)
+            {
+                CloseTerminal();
+                terminalActive=closingTerminal=false;
+            }
+            if (observation!=null) CloseObservation();
+            if (dresser!=null) CloseWardrobe();
+            club?.Dispose();
+            club=null;
             crew?.Dispose();
             crew=null;
         }
 
         private void EnterHub()
         {
+            canvas.gameObject.SetActive(true);
             crew=new StationCrew(link,transform);
-            int slot=steam.SpawnSlot;
-            deckEye=new Vector3(((slot+1)/2)*(slot%2==0 ? 1.15f : -1.15f),StationView.EyeHeight,-5.15f);
-            pitch=-10;
-            yaw=deckCrouch=jumpHeight=jumpSpeed=0;
+            club=new StationClub(link,crew);
+            DisplaySuit();
+            active=null;
+            matchUi.gameObject.SetActive(false);
+            deckHeader.gameObject.SetActive(true);
+            bool returning=link.Shift>0;
+            deckEye=StationView.Spawn(steam.SpawnSlot,returning);
+            pitch=returning ? -3 : -5;
+            deckCrouch=jumpHeight=jumpSpeed=0;
+            view.UpdateDoors(club,1);
+            UpdateRoomLabels();
             focused=false;
             lastCount=lastRange=lastSeats=lastTotal=-1;
             ClearPage();
             boarding.gameObject.SetActive(false);
             footHud.gameObject.SetActive(true);
             view.Camera.fieldOfView=Expedition.Fov;
-            PlaceDeckCamera();
             ShowProgress(link.Progress);
+            yaw=StationView.ArrivalYaw(steam.SpawnSlot,returning,suggestion!=null);
+            PlaceDeckCamera();
             AnnounceWater();
             run.Arrive(Stage.Hub);
         }
@@ -188,18 +208,26 @@ namespace LittlePlanet.PlanetSystem
             deckHeader=Box(canvas,"Station",0,0,0,0);
             deckHeader.anchorMin=Vector2.zero;
             deckHeader.anchorMax=Vector2.one;
-            Caption(deckHeader,"ОРБИТАЛЬНАЯ СТАНЦИЯ",260,-45,410,19,Color.white,TextAlignmentOptions.Left,top);
-            stationCount=Caption(deckHeader,"",260,-78,410,16,Ice,TextAlignmentOptions.Left,top);
-            Caption(deckHeader,"Esc    Экипаж",-141,-45,190,17,Ice,TextAlignmentOptions.Right,Vector2.one);
+            var shade=new Color(.016f,.046f,.08f,.88f);
+            var status=Box(deckHeader,"Shift",225,-63,394,78,top);
+            Paint(status,shade);
+            Paint(Box(status,"Signal",-195,0,4,78),Gold);
+            deckHint=Caption(status,"",2,15,360,20,Gold,TextAlignmentOptions.Left);
+            stationCount=Caption(status,"",2,-15,360,16,Ice,TextAlignmentOptions.Left);
+            var pause=Box(deckHeader,"Crew menu",-224,-46,392,44,Vector2.one);
+            Paint(pause,shade);
+            Caption(pause,"G   Гардероб       Tab   Отряд       Esc   Экипаж",0,0,380,17);
             footHud=Box(canvas,"On foot",0,0,0,0);
             footHud.anchorMin=Vector2.zero;
             footHud.anchorMax=Vector2.one;
             Symbol(footHud,EclipseGlyph.Shape.Dot,0,0,32,32,Color.white);
-            beacon=Box(footHud,"Beacon",0,0,275,43);
+            beacon=Box(footHud,"Beacon",0,0,365,43);
             Paint(beacon,new Color(.018f,.05f,.09f,.89f));
-            marker=Caption(beacon,"",0,0,271,17,Gold);
-            Caption(footHud,"WASD   движение      Мышь   обзор      C   камера",284,68,460,16,Ice,TextAlignmentOptions.Left,Vector2.zero);
-            Caption(footHud,"Shift   бег      Ctrl   присесть      Пробел   прыжок",264,42,420,16,Ice,TextAlignmentOptions.Left,Vector2.zero);
+            marker=Caption(beacon,"",0,0,361,17,Gold);
+            var controls=Box(footHud,"Controls",242,60,428,72,Vector2.zero);
+            Paint(controls,shade);
+            Caption(controls,"WASD  движение    Мышь  обзор    C  камера",0,13,396,16,Color.white,TextAlignmentOptions.Left);
+            Caption(controls,"Shift  бег    Ctrl  присесть    Пробел  прыжок",0,-13,396,16,Ice,TextAlignmentOptions.Left);
             BoardingPanel();
             TerminalSign();
         }
@@ -209,12 +237,13 @@ namespace LittlePlanet.PlanetSystem
             if (link.Progress.HasWater && !run.WaterAnnounced)
             {
                 run.WaterAnnounced=true;
+                if (link.Lab.HasScanner) return;
                 var banner=Box(footHud,"Water discovery",0,-116,526,85,new Vector2(.5f,1));
                 Paint(banner,Ink);
                 Symbol(banner,EclipseGlyph.Shape.Drop,-214,0,60,60,new Color(.35f,.92f,1));
                 Symbol(banner,EclipseGlyph.Shape.Horizon,0,-42,526,6,Ice);
                 Caption(banner,"На планете появилась вода",43,15,438,23,Color.white,TextAlignmentOptions.Left);
-                Caption(banner,"Сканер доступен в улучшениях экипажа",43,-15,438,17,Ice,TextAlignmentOptions.Left);
+                waterHint=Caption(banner,"Сканер доступен в улучшениях экипажа",43,-15,438,17,Ice,TextAlignmentOptions.Left);
                 Destroy(banner.gameObject,10);
             }
         }
@@ -259,6 +288,13 @@ namespace LittlePlanet.PlanetSystem
             playerView.Place(run.ThirdPerson,deckEye,pose,transform.TransformPoint(deckEye+look*5));
         }
 
+        private int NearbyActivity()
+        {
+            int i=StationClub.Near(deckEye);
+            if (i==StationClub.MuseumDoor && club.MuseumOpen || i==StationClub.GardenDoor && club.GardenOpen) return -1;
+            return i;
+        }
+
         private void Walk()
         {
             if (link.Target!=Stage.Hub) return;
@@ -268,6 +304,33 @@ namespace LittlePlanet.PlanetSystem
                 return;
             }
             var keys=Keyboard.current;
+            club.Tick(Time.unscaledDeltaTime);
+            view.UpdateDoors(club,Time.unscaledDeltaTime);
+            var game=club.Active(club.Me);
+            pieces.Draw(club,selected,game!=null && game.Game==Table.Checkers && game.Turn==game.Seat(club.Me),Time.unscaledDeltaTime);
+            view.DoorOpen=pieces.CanPass;
+            if (!view.DoorOpen && Mathf.Abs(deckEye.x+6.87f)<.57f && Mathf.Abs(deckEye.z-11.85f)<.25f)
+                deckEye.z=deckEye.z<11.85f?11.58f:12.12f;
+            if (dresser!=null)
+            {
+                WardrobeInput(keys);
+                crew.Tick(deckEye,yaw,deckCrouch);
+                return;
+            }
+            if (game!=null)
+            {
+                if (page!=null) ClearPage();
+                UpdateGame(keys,game);
+                crew.Tick(deckEye,yaw,deckCrouch);
+                return;
+            }
+            if (active!=null) CloseGame();
+            if (observation!=null)
+            {
+                Observe(keys);
+                crew.Tick(deckEye,yaw,deckCrouch);
+                return;
+            }
             if (BugReportWindow.Current!=null)
             {
                 if (keys!=null && keys.escapeKey.wasPressedThisFrame && !steam.OverlayActive) BugReportWindow.Current.Close();
@@ -286,11 +349,34 @@ namespace LittlePlanet.PlanetSystem
                 else ClearPage();
             }
             bool playing=page==null && Application.isFocused && !steam.OverlayActive;
+            if (playing && !link.Aboard && keys!=null && (keys.gKey.wasPressedThisFrame || keys.tabKey.wasPressedThisFrame))
+            {
+                StartFitting(keys.tabKey.wasPressedThisFrame);
+                return;
+            }
             if (playing && keys!=null && keys.eKey.wasPressedThisFrame)
             {
+                int index=NearbyActivity();
+                if (!link.Aboard && index>=0)
+                {
+                    // Send the guest's arrival before asking the host for a seat.
+                    if (!link.Leader) crew.Tick(deckEye,yaw,deckCrouch,true);
+                    club.Request(index,index>=3 ? ClubAction.Door : ClubAction.Join);
+                    return;
+                }
+                if (!link.Aboard && AtWardrobe(deckEye))
+                {
+                    OpenWardrobe();
+                    return;
+                }
                 if (!link.Aboard && StationView.AtTerminal(deckEye))
                 {
                     OpenTerminal();
+                    return;
+                }
+                if (!link.Aboard && ExhibitAt(deckEye)!=Exhibit.None)
+                {
+                    OpenObservation();
                     return;
                 }
                 ToggleBoarding();
@@ -319,11 +405,16 @@ namespace LittlePlanet.PlanetSystem
                 jumpHeight=Mathf.Max(0,jumpHeight+dt*(jumpSpeed-.5f*gravity*dt));
                 jumpSpeed=jumpHeight>0 ? jumpSpeed-gravity*dt : 0;
                 var move=new Vector3(input.Move.x,0,input.Move.y);
-                var step=Quaternion.Euler(0,yaw,0)*move*(3.65f*FpsInput.Speed(input.Sprint,deckCrouch,link.Lab.SprintFactor)*dt);
+                var step=Quaternion.Euler(0,yaw,0)*move*(WalkSpeed*FpsInput.Speed(input.Sprint,deckCrouch,link.Lab.SprintFactor)*dt);
                 var p=deckEye;
-                if (view.CanWalk(p+Vector3.right*step.x)) p.x+=step.x;
-                if (view.CanWalk(p+Vector3.forward*step.z)) p.z+=step.z;
-                p.y=StationView.EyeHeight+jumpHeight-StationView.SuitScale*PlanetIce.CrouchDrop*deckCrouch;
+                int slices=Mathf.Max(1,Mathf.CeilToInt(step.magnitude/.14f));
+                step/=slices;
+                for (int i=0;i<slices;i++)
+                {
+                    if (view.CanWalk(p+Vector3.right*step.x)) p.x+=step.x;
+                    if (view.CanWalk(p+Vector3.forward*step.z)) p.z+=step.z;
+                }
+                p.y=StationView.Ground(p)+StationView.EyeHeight+jumpHeight-StationView.SuitScale*PlanetIce.CrouchDrop*deckCrouch;
                 deckEye=p;
                 PlaceDeckCamera();
             }
@@ -345,21 +436,26 @@ namespace LittlePlanet.PlanetSystem
             }
             bool kiosk=StationView.AtTerminal(deckEye);
             var target=StationView.Hatch;
-            bool close=kiosk || StationView.AtHatch(deckEye);
+            int nearby=NearbyActivity();
+            string exhibit=ExhibitHint(ExhibitAt(deckEye));
+            bool close=nearby>=0 || AtWardrobe(deckEye) || kiosk || StationView.AtHatch(deckEye) || exhibit!=null;
             var point=view.Camera.WorldToViewportPoint(target);
-            bool visible=point.z>0 && point.x>.03f && point.x<.97f && point.y>0 && point.y<1;
+            bool visible=deckEye.x> -6.35f && deckEye.z<6.4f && point.z>0 && point.x>.03f && point.x<.97f && point.y>0 && point.y<1;
             beacon.gameObject.SetActive(visible || close);
             if (close)
             {
+                beacon.sizeDelta=new Vector2(365,43);
                 beacon.anchoredPosition=new Vector2(0,100-canvas.rect.height*.5f);
                 lastRange=-1;
-                marker.text=kiosk ? "E     Открыть улучшения" : "E     Войти в челнок";
+                marker.text=AtWardrobe(deckEye) ? "E     Открыть гардероб" : nearby>=0 ? GameHint(nearby) :
+                    kiosk ? "E     Открыть улучшения" : exhibit ?? "E     Войти в челнок";
             }
             else if (visible)
             {
+                beacon.sizeDelta=new Vector2(212,41);
                 beacon.anchoredPosition=new Vector2(Mathf.Clamp((point.x-.5f)*canvas.rect.width,
-                    180-canvas.rect.width*.5f,canvas.rect.width*.5f-180),(point.y-.5f)*canvas.rect.height+58);
-                int range=Mathf.CeilToInt(Vector3.Distance(target,deckEye));
+                    180-canvas.rect.width*.5f,canvas.rect.width*.5f-180),Mathf.Min(canvas.rect.height*.5f-93,(point.y-.5f)*canvas.rect.height+124));
+                int range=Mathf.Max(1,Mathf.RoundToInt(Vector3.Distance(target,deckEye)));
                 if (lastRange!=range)
                 {
                     lastRange=range;
@@ -371,17 +467,28 @@ namespace LittlePlanet.PlanetSystem
         private void Update()
         {
             if (run.Loading) return;
-            view.Globe.Rotate(Vector3.up,Time.deltaTime*(mainMenu ? 1.6f : .45f));
+            if (observation==null) view.Globe.Rotate(Vector3.up,Time.deltaTime*(mainMenu ? 1.6f : .45f));
             if (mainMenu) MenuUpdate();
             else
             {
-                view.ApplyGlobeMap(link.GlobeMap);
+                if (link.Target==Stage.Hub) view.ApplyGlobeMap(link.GlobeMap);
                 Walk();
             }
         }
 
+        private void LateUpdate()
+        {
+            if (!mainMenu && view!=null) view.LightDeck(active!=null || dresser!=null,deckEye,crew,!link.Aboard);
+        }
+
         private void OnDestroy()
         {
+            ReleaseBench();
+            photos?.Dispose();
+            if (rounded!=null) { Destroy(rounded.texture); Destroy(rounded); }
+            foreach (var texture in gradients) if (texture!=null) Destroy(texture);
+            fitting?.Dispose();
+            pieces?.Dispose();
             playerView?.Dispose();
             view?.Dispose();
             if (face!=null)

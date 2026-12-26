@@ -13,14 +13,19 @@ namespace LittlePlanet.PlanetSystem
         bool IsHost { get; }
         IReadOnlyCollection<ulong> ConnectedPeers { get; }
         event Action<ulong, byte[]> Received;
+        event Action<ulong> PeerClosed;
         bool Send(byte[] packet, bool reliable);
         bool SendTo(ulong peer, byte[] packet, bool reliable);
     }
 
     internal struct SurfacePose
     {
+        internal SuitStyle style;
         public Vector3 up, look;
-        public bool firing, lance;
+        public bool firing;
+        internal FieldTool tool;
+        internal bool watering;
+        internal int rank; // Derived from the shared lab. Never trusted from a peer.
         public float received, height, crouch;
         public Vector3 Eye => up * (height + PlanetIce.EyeHeight - PlanetIce.CrouchDrop*crouch);
     }
@@ -33,9 +38,11 @@ namespace LittlePlanet.PlanetSystem
         private readonly ExpeditionLink link;
         private readonly Planet planet;
         private readonly HashSet<int> changed = new();
+        private readonly HashSet<int> watered=new();
         private readonly HashSet<int> moved=new();
         private float nextCheck;
-        private bool sentFire;
+        private bool sentFire, sentWater;
+        private FieldTool sentTool;
         private const int BatchSize=8, MaxStrokes=128, MaxBlocksPerStroke=128;
         private readonly List<IceVolume.Stroke> cuts=new();
         private readonly Queue<(uint visit,byte[] packet)> received=new();
@@ -43,14 +50,40 @@ namespace LittlePlanet.PlanetSystem
         private readonly IceVolume source;
         private readonly Camera view;
         private const int PoseBytes=7*sizeof(float)+2;
-        private sealed class Outbox
+        private readonly MemoryStream output=new(6+(8+PoseBytes+SuitStyle.Bytes)*PlanetSteamSession.PlayerLimit);
+        private readonly BinaryWriter poseWriter;
+        private readonly Dictionary<ulong,SurfacePose> staged=new();
+        internal sealed class Outbox
         {
             public bool first=true;
             public uint? syncedVisit;
             public readonly Queue<int> queue=new();
             public readonly HashSet<int> pending=new();
-
             public readonly List<IceVolume.Stroke> cuts=new();
+            private uint? visit;
+            private int remaining;
+
+            // A late arrival must receive the complete initial world. Fresh
+            // edits to already sent blocks join the FIFO behind that snapshot
+            // and must not prolong the landing while the crew keeps watering.
+            public void BeginVisit(uint serial)
+            {
+                if (visit==serial) return;
+                visit=serial;
+                remaining=queue.Count;
+            }
+
+            public bool CoversLanding(int count) => count>=remaining;
+
+            // Advance only after the reliable transport accepted the packet.
+            public void Sent(int count)
+            {
+                first=false;
+                cuts.Clear();
+                for (int i=0;i<count;i++) pending.Remove(queue.Dequeue());
+                remaining=Math.Max(0,remaining-count);
+                if (remaining==0) syncedVisit=visit;
+            }
 
             public void Append(List<IceVolume.Stroke> batch)
             {
@@ -90,8 +123,10 @@ namespace LittlePlanet.PlanetSystem
         {
             this.planet=planet;
             this.link=link;
+            poseWriter=new BinaryWriter(output);
             link.Received+=Receive;
             link.IceReceived+=ReceiveIce;
+            link.PeerClosed+=DropPeer;
             source=planet.Ice.Volume;
             view=planet.GetComponent<SurfaceSession>()?.View;
             if (link.IsHost && link.LobbyId!=0) source.Carved+=cuts.Add;
@@ -102,7 +137,18 @@ namespace LittlePlanet.PlanetSystem
         {
             link.Received-=Receive;
             link.IceReceived-=ReceiveIce;
+            link.PeerClosed-=DropPeer;
             source.Carved-=cuts.Add;
+            poseWriter.Dispose();
+        }
+
+        // A reconnect can complete during take-off, when Step is suspended.
+        // Its new client needs a Snapshot, even if its Steam ID has not changed.
+        private void DropPeer(ulong id)
+        {
+            Others.Remove(id);
+            peers.Remove(id);
+            lastInput.Remove(id);
         }
 
         internal void CheckRoom()
@@ -125,6 +171,7 @@ namespace LittlePlanet.PlanetSystem
             nextSend=0;
             changed.Clear();
             moved.Clear();
+            watered.Clear();
             nextCheck=0;
             Others.Clear();
             lastInput.Clear();
@@ -137,7 +184,7 @@ namespace LittlePlanet.PlanetSystem
             if (Time.unscaledTime>=nextSummary)
             {
                 nextSummary=Time.unscaledTime+5;
-                PlayLog.Event($"surface ready={Ready} tool={(local.lance ? 2 : 1)} height={local.height:0.00} ice={planet.Ice.Volume.Removed:0.00} updates={updates} bytes={snowBytes} waits={iceWaits} queue={peakQueue} rejected={rejected} peakMs={peakWork*1000:0.0}");
+                PlayLog.Event($"surface ready={Ready} tool={local.tool} water={local.watering} height={local.height:0.00} ice={planet.Ice.Volume.Removed:0.00} updates={updates} bytes={snowBytes} waits={iceWaits} queue={peakQueue} rejected={rejected} peakMs={peakWork*1000:0.0}");
                 snowBytes=iceWaits=updates=peakQueue=rejected=0;
                 peakWork=0;
             }
@@ -154,18 +201,18 @@ namespace LittlePlanet.PlanetSystem
                 expired.Clear();
                 foreach (ulong id in peers.Keys)
                     if (!link.Connected(id)) expired.Add(id);
-                foreach (ulong id in expired)
-                {
-                    Others.Remove(id);
-                    peers.Remove(id);
-                    lastInput.Remove(id);
-                }
+                foreach (ulong id in expired) DropPeer(id);
                 if (playing) heatTime+=dt;
                 if (playing && heatTime>=1f/30)
                 {
-                    if (local.firing) Heat(link.LocalPeerId,local,heatTime);
+                    if (local.firing) UseTool(link.LocalPeerId,local,heatTime);
                     foreach (var pair in Others)
-                        if (pair.Value.firing && now-pair.Value.received<.24f) Heat(pair.Key,pair.Value,heatTime);
+                        if (pair.Value.firing && now-pair.Value.received<.24f) UseTool(pair.Key,pair.Value,heatTime);
+                    if (watered.Count>0)
+                    {
+                        foreach (var peer in peers.Values) peer.Include(watered);
+                        watered.Clear();
+                    }
                     if (now>=nextCheck)
                     {
                         nextCheck=now+.10f;
@@ -183,12 +230,15 @@ namespace LittlePlanet.PlanetSystem
                 }
                 if (room==0) { changed.Clear(); return; }
             }
-            if (playing && now<nextSend && (link.IsHost || sentFire==local.firing)) return;
+            if (playing && now<nextSend && (link.IsHost ||
+                sentFire==local.firing && sentTool==local.tool && sentWater==local.watering)) return;
             nextSend=now+.05f;
             if (!link.IsHost)
             {
                 if (!playing) return;
                 sentFire=local.firing;
+                sentTool=local.tool;
+                sentWater=local.watering;
                 link.Send(Poses(local),false);
                 return;
             }
@@ -219,10 +269,20 @@ namespace LittlePlanet.PlanetSystem
             return false;
         }
 
-        private void Heat(ulong player,SurfacePose pose,float dt)
+        private void UseTool(ulong player,SurfacePose pose,float dt)
         {
             var ice=planet.Ice;
-            var tool=link.Lab.Tool(pose.lance);
+            if (!link.Lab.HasTool(pose.tool)) return;
+            var tool=link.Lab.Tool(pose.tool,pose.watering);
+            if (pose.watering)
+            {
+                if (ice.AimWater(pose.Eye,pose.look,out var wet,out bool fertile,tool) && fertile)
+                {
+                    float kg=ice.Irrigate(wet,dt,watered,tool);
+                    if (kg>0) link.Stats.CreditGrowth(player,kg);
+                }
+                return;
+            }
             if (ice.Aim(pose.Eye,pose.look,out var hit,out bool allowed,tool.Reach) && allowed)
                 link.Stats.Credit(player,ice.Thaw(hit,pose.look,dt,changed,tool));
         }
@@ -232,12 +292,13 @@ namespace LittlePlanet.PlanetSystem
         // every cut up to the tick it is sent, so skip those IDs in the replay.
         private void SendSnow(ulong id,Outbox peer,SurfacePose host,ref byte[] broadcast)
         {
+            peer.BeginVisit(link.Visit);
             peakQueue=Math.Max(peakQueue,peer.queue.Count+peer.cuts.Count);
             if (!link.CanStreamIce(id)) { iceWaits++; return; }
             bool shared=!peer.first && peer.queue.Count==0 && peer.cuts.Count==cuts.Count;
             if (shared && broadcast!=null)
             {
-                if (link.SendIce(id,broadcast)) { peer.cuts.Clear(); peer.syncedVisit=link.Visit; snowBytes+=broadcast.Length; updates++; }
+                if (link.SendIce(id,broadcast)) { peer.Sent(0); snowBytes+=broadcast.Length; updates++; }
                 else iceWaits++;
                 return;
             }
@@ -274,7 +335,7 @@ namespace LittlePlanet.PlanetSystem
                 if (++sent==BatchSize || stream.Length>=8192) break;
             }
             stream.Position=header;
-            w.Write(sent==peer.queue.Count);
+            w.Write(peer.CoversLanding(sent));
             w.Write((byte)sent);
             // Only compress full blocks. Leave latency-sensitive strokes alone.
             byte[] payload=sent>0 && stream.Length>=512 ? Pack(stream) : stream.ToArray();
@@ -282,10 +343,7 @@ namespace LittlePlanet.PlanetSystem
             if (!link.SendIce(id,payload)) { iceWaits++; return; }
             snowBytes+=payload.Length;
             updates++;
-            peer.first=false;
-            peer.cuts.Clear();
-            for (int i=0;i<sent;i++) peer.pending.Remove(peer.queue.Dequeue());
-            if (peer.queue.Count==0) peer.syncedVisit=link.Visit;
+            peer.Sent(sent);
         }
 
         private static byte[] Pack(MemoryStream raw)
@@ -308,25 +366,31 @@ namespace LittlePlanet.PlanetSystem
 
         private byte[] Poses(SurfacePose pose)
         {
-            using var stream=new MemoryStream(160);
-            using var w=new BinaryWriter(stream);
-            w.Write((byte)(link.IsHost ? Kind.Crew : Kind.Input));
-            w.Write(++sequence);
-            if (link.IsHost)
+            output.SetLength(0);
+            pose.style=SuitStyle.Current;
+            WritePoses(poseWriter,++sequence,link.LocalPeerId,pose,link.IsHost ? Others : null);
+            return output.ToArray();
+        }
+
+        internal static void WritePoses(BinaryWriter w,uint seq,ulong local,SurfacePose pose,
+            Dictionary<ulong,SurfacePose> others)
+        {
+            w.Write((byte)(others!=null ? Kind.Crew : Kind.Input));
+            w.Write(seq);
+            if (others!=null)
             {
-                w.Write((byte)(Others.Count+1));
-                w.Write(link.LocalPeerId);
+                w.Write((byte)(others.Count+1));
+                w.Write(local);
             }
             WritePose(w,pose);
-            if (link.IsHost)
-                foreach (var pair in Others)
+            if (others!=null)
+                foreach (var pair in others)
                 {
                     w.Write(pair.Key);
                     var other=pair.Value;
                     if (Time.unscaledTime-other.received>=.24f) other.firing=false;
                     WritePose(w,other);
                 }
-            return stream.ToArray();
         }
 
         private static void Write(BinaryWriter w,Vector3 v)
@@ -339,8 +403,9 @@ namespace LittlePlanet.PlanetSystem
             Write(w,pose.up);
             Write(w,pose.look);
             w.Write(pose.height);
-            w.Write((byte)((pose.firing ? 1 : 0) | (pose.lance ? 2 : 0)));
+            w.Write((byte)((pose.firing ? 1 : 0) | ((int)pose.tool<<1) | (pose.tool==FieldTool.Duo && pose.watering ? 8 : 0)));
             w.Write((byte)Mathf.RoundToInt(pose.crouch*255));
+            pose.style.Write(w);
         }
 
         private static Vector3 Direction(BinaryReader r)
@@ -350,17 +415,22 @@ namespace LittlePlanet.PlanetSystem
             return v.normalized;
         }
 
-        private SurfacePose ReadPose(BinaryReader r)
+        private static SurfacePose ReadPose(BinaryReader r,float radius,CrewResearch lab)
         {
             var pose=new SurfacePose
             {
                 up=Direction(r), look=Direction(r), height=r.ReadSingle(), received=Time.unscaledTime
             };
             byte flags=r.ReadByte();
+            pose.tool=(FieldTool)((flags>>1)&3);
+            if (flags>15 || !lab.HasTool(pose.tool) || (flags&8)!=0 && pose.tool!=FieldTool.Duo)
+                throw new InvalidDataException();
+            pose.watering=pose.tool==FieldTool.Water || (flags&8)!=0;
+            pose.rank=lab.Rank(pose.tool);
             pose.firing=(flags&1)!=0;
-            pose.lance=(flags&2)!=0 && link.Lab.HasLance;
             pose.crouch=r.ReadByte()/255f;
-            if (!(pose.height>planet.Radius*.8f && pose.height<planet.Radius*1.5f))
+            pose.style=SuitStyle.Read(r);
+            if (!(pose.height>radius*.8f && pose.height<radius*1.5f))
                 throw new InvalidDataException();
             return pose;
         }
@@ -379,46 +449,56 @@ namespace LittlePlanet.PlanetSystem
         {
             CheckRoom();
             if (room==0 || !link.Running || !Connected(sender)) return;
+            if (link.IsHost && (!peers.TryGetValue(sender,out var peer) || peer.syncedVisit!=link.Visit)) return;
+            if (!Ready) return;
+            lastInput.TryGetValue(sender,out var previous);
+            if (!TryReadPoses(packet,sender,link.IsHost,link.IsHost ? previous : lastCrew,
+                planet.Radius,link.Lab,staged,out uint seq)) return;
+            if (link.IsHost)
+            {
+                var pose=staged[sender];
+                if (Mathf.Abs(Vector3.Dot(pose.up,pose.look))>.9995f) return;
+                if (Others.TryGetValue(sender,out var prev))
+                {
+                    float maxDistance=.35f+4f*link.Lab.SprintFactor*(Time.unscaledTime-prev.received);
+                    if (Vector3.Distance(prev.up,pose.up)*planet.Radius>maxDistance) { rejected++; return; }
+                }
+                lastInput[sender]=seq;
+                Others[sender]=pose;
+                return;
+            }
+            lastCrew=seq;
+            Others.Clear();
+            foreach (var row in staged) if (row.Key!=link.LocalPeerId) Others[row.Key]=row.Value;
+        }
+
+        internal static bool TryReadPoses(byte[] packet,ulong sender,bool host,uint last,float radius,
+            CrewResearch lab,Dictionary<ulong,SurfacePose> incoming,out uint seq)
+        {
+            seq=0;
+            int header=host?5:6, row=PoseBytes+(host?0:sizeof(ulong));
+            if (packet.Length<header || packet[0]!=(byte)(host?Kind.Input:Kind.Crew)) return false;
+            int count=host ? 1 : packet[5];
+            if (count<1 || count>PlanetSteamSession.PlayerLimit ||
+                packet.Length<header+count*(row+SuitStyle.MinBytes) ||
+                packet.Length>header+count*(row+SuitStyle.Bytes)) return false;
             try
             {
                 using var r=new BinaryReader(new MemoryStream(packet,false));
-                var kind=(Kind)r.ReadByte();
-                if (link.IsHost)
+                r.ReadByte();
+                seq=r.ReadUInt32();
+                if (seq<=last) return false;
+                if (!host) r.ReadByte();
+                incoming.Clear();
+                for (int i=0;i<count;i++)
                 {
-                    if (kind!=Kind.Input || !peers.TryGetValue(sender,out var peer) || peer.syncedVisit!=link.Visit || packet.Length!=5+PoseBytes) return;
-                    uint seq=r.ReadUInt32();
-                    if (lastInput.TryGetValue(sender,out var last) && seq<=last) return;
-                    var pose=ReadPose(r);
-                    if (Mathf.Abs(Vector3.Dot(pose.up,pose.look))>.9995f) return;
-                    if (Others.TryGetValue(sender,out var prev))
-                    {
-                        float maxDistance=.35f+4f*link.Lab.SprintFactor*(Time.unscaledTime-prev.received);
-                        if (Vector3.Distance(prev.up,pose.up)*planet.Radius>maxDistance) { rejected++; return; }
-                    }
-                    lastInput[sender]=seq;
-                    Others[sender]=pose;
-                    return;
+                    ulong id=host ? sender : r.ReadUInt64();
+                    if (id==0 || i==0 && id!=sender || incoming.ContainsKey(id)) return false;
+                    incoming[id]=ReadPose(r,radius,lab);
                 }
-                if (Ready && kind==Kind.Crew)
-                {
-                    uint seq=r.ReadUInt32();
-                    int count=r.ReadByte();
-                    if (seq<=lastCrew || count<1 || count>PlanetSteamSession.PlayerLimit ||
-                        packet.Length!=6+count*(sizeof(ulong)+PoseBytes)) return;
-                    lastCrew=seq;
-                    Others.Clear();
-                    for (int i=0;i<count;i++)
-                    {
-                        ulong peer=r.ReadUInt64();
-                        var pose=ReadPose(r);
-                        if (peer!=link.LocalPeerId) Others[peer]=pose;
-                    }
-                }
+                return r.BaseStream.Position==packet.Length;
             }
-            catch (Exception ex) when (ex is IOException || ex is InvalidDataException)
-            {
-                Debug.LogWarning("Ignored incomplete surface packet.");
-            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException) { return false; }
         }
 
         // Steam can deliver an entire burst in one Update. Fold nearby changes
@@ -430,7 +510,10 @@ namespace LittlePlanet.PlanetSystem
             bool applied=false;
             bool hub=link.Target==Stage.Hub;
             if (hub && Ready && received.Count==0) return;
-            while (received.Count>0)
+            // Finish the snapshot's collision and foliage work before adding
+            // live edits. At low frame rates those could otherwise keep the
+            // mesh queues nonempty forever and prevent landing.
+            while (received.Count>0 && (Ready || completedVisit!=link.Visit))
             {
                 var (visit,packet)=received.Dequeue();
                 try
@@ -444,6 +527,7 @@ namespace LittlePlanet.PlanetSystem
                         if (visit==link.Visit) landing=spawn;
                         planet.LoadSurface(seed,mountains);
                         volume=planet.Ice.Volume;
+                        volume.ResetIrrigation();
                         hasSnapshot=true;
                     }
                     if (!hasSnapshot || kind is not (Kind.Snapshot or Kind.Snow)) continue;

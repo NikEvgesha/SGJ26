@@ -11,12 +11,11 @@ namespace LittlePlanet.PlanetSystem
     {
         private RectTransform terminalSign, offers, backdrop;
         private TMP_Text signScience, shopScience;
-        private EclipseHud.HorizonTabs shopTabs;
         private bool terminalActive, closingTerminal;
         private float zoom;
         private Pose terminalStart;
         private int lastRevision=-1, shopTab;
-        private const float ShopWidth=1100, ShopHeight=668;
+        private const float ShopWidth=1480, ShopHeight=820;
         private static readonly Color Line=new(.34f,.65f,.83f,.24f);
         private static readonly Color Dim=new(.52f,.67f,.77f);
 
@@ -37,7 +36,8 @@ namespace LittlePlanet.PlanetSystem
         {
             lastRevision=link.Lab.Revision;
             signScience.text=link.Lab.Science.ToString();
-            if (shopTabs!=null) ShowOffers();
+            UpdateFlightPlan();
+            if (terminalActive && !closingTerminal && page!=null) ShowOffers();
         }
 
         private void OpenTerminal()
@@ -61,7 +61,7 @@ namespace LittlePlanet.PlanetSystem
         {
             closingTerminal=true;
             PlayLog.Event("terminal closed");
-            shopTabs=null;
+            ReleaseBench();
             offers=null;
             terminalSign.gameObject.SetActive(true);
             if (backdrop!=null) Destroy(backdrop.gameObject);
@@ -79,7 +79,7 @@ namespace LittlePlanet.PlanetSystem
             var target=StationView.Terminal+StationView.TerminalAngle*Vector3.back*(1.35f*StationView.TerminalScale);
             cam.transform.SetPositionAndRotation(Vector3.Lerp(terminalStart.position,target,k),
                 Quaternion.Slerp(terminalStart.rotation,StationView.TerminalAngle,k));
-            float scale=Mathf.Min(1,Mathf.Min(canvas.rect.height/710,canvas.rect.width/1160));
+            float scale=Mathf.Min(1,Mathf.Min(canvas.rect.height/870,canvas.rect.width/1540));
             float fov=2*Mathf.Atan(.51f*canvas.rect.height/(ShopHeight*scale*1.315f))*Mathf.Rad2Deg;
             cam.fieldOfView=Mathf.Lerp(Expedition.Fov,fov,k);
             if (closingTerminal && zoom<=0)
@@ -91,10 +91,14 @@ namespace LittlePlanet.PlanetSystem
                 return;
             }
             if (zoom<1 || closingTerminal) return;
-            if (shopTabs==null) MakeShop();
+            if (page==null) MakeShop();
             page.localScale=Vector3.one*scale;
             if (lastRevision!=link.Lab.Revision) UpdateBalance();
-            shopTabs.Layout(shopTab,ShopWidth,Time.unscaledDeltaTime);
+            if (shopTab==0)
+            {
+                if (input) BenchInput(keys);
+                RevealTool();
+            }
         }
 
         private void MakeShop()
@@ -103,25 +107,22 @@ namespace LittlePlanet.PlanetSystem
             backdrop=Box(canvas,"Terminal shade",0,0,0,0);
             backdrop.anchorMin=Vector2.zero;
             backdrop.anchorMax=Vector2.one;
-            Paint(backdrop,new Color(.002f,.01f,.025f,.86f),true);
+            Paint(backdrop,new Color(.002f,.01f,.025f,.76f),true);
             page=Box(canvas,"Улучшения",0,0,ShopWidth,ShopHeight);
-            Paint(page,new Color(.018f,.045f,.082f),true);
-            Caption(page,"УЛУЧШЕНИЯ", -299,283,400,25,Color.white,TextAlignmentOptions.Left).characterSpacing=6;
-            shopScience=Caption(page,"",310,283,378,28,Color.white,TextAlignmentOptions.Right);
-            EclipseHud.ScienceIcon(shopScience);
-            var bar=Box(page,"Horizon",0,118,ShopWidth,1);
-            shopTabs=new EclipseHud.HorizonTabs(bar,face,
-                new[]{"Плавление","Озеленение","Экипаж"},new[]{Shape.Flame,Shape.Seedling,Shape.Crew},SelectTab,iconsOnly:true);
-            shopTabs.Layout(shopTab,ShopWidth,0,true);
-            Paint(Box(page,"Footer",0,-237,1000,1),Line);
-            Caption(page,"Общий баланс   ·   Улучшения для всего экипажа",-140,-284,716,17,Ice,TextAlignmentOptions.Left);
-            Choice("Esc    Выйти",396,-284,206,CloseTerminal);
+            PanelFill(page,new Color(.027f,.07f,.109f),true);
+            Symbol(page,Shape.Cog,-676,357,48,48,Gold);
+            Caption(page,"МАСТЕРСКАЯ",-481,357,306,29,Color.white,TextAlignmentOptions.Left).characterSpacing=4;
+            shopScience=Caption(page,"",544,357,296,26,Gold,TextAlignmentOptions.Right);
+            Paint(Box(page,"Divider",0,306,1400,1),Line);
+            Paint(Box(page,"Divider",0,-330,1400,1),Line);
+            Caption(page,"Покупки общие для экипажа. На вылет каждый берёт свой инструмент.",
+                -151,-369,1096,18,Ice,TextAlignmentOptions.Left);
+            Choice("Выйти    Esc",598,-369,206,CloseTerminal,false,page);
             UpdateBalance();
         }
 
         private void SelectTab(int index)
         {
-            if (shopTab==index || shopTabs==null) return;
             shopTab=index;
             ShowOffers();
         }
@@ -134,43 +135,39 @@ namespace LittlePlanet.PlanetSystem
                 Destroy(offers.gameObject);
             }
             offers=Box(page,"Offers",0,0,ShopWidth,ShopHeight);
-            shopScience.text=link.Lab.Science.ToString();
-            if (shopTab==1) return;
-            if (shopTab==2)
-            {
-                bool water=link.Progress.HasWater;
-                float top=water ? 35 : 13, step=water ? 72 : 91;
-                Offer(Research.Duration,"Длительность смены",0,top,998);
-                Offer(Research.Sprint,"Скорость бега",0,top-step,998);
-                Offer(Research.Bonus,"Бонус к награде",0,top-2*step,998);
-                if (!water) return;
-                float y=top-3*step;
-                if (link.Lab.HasScanner)
-                    Offer(Research.ScanRadius,"Радиус сканера   ·   T",0,y,998);
-                else
-                {
-                    Paint(Box(offers,"Rule",0,y+36,998,1),Line);
-                    Caption(offers,"Сканер воды",-259,y+10,480,19,Gold,TextAlignmentOptions.Left);
-                    Caption(offers,"T   Поиск воды подо льдом   ·   "+Number(link.Lab.Value(Research.ScanRadius))+" м",
-                        -199,y-15,600,17,Ice,TextAlignmentOptions.Left);
-                    PriceButton(Research.Scanner,388,y,222);
-                }
-                return;
-            }
-            Paint(Box(offers,"Divider",0,-76,1,262),Line);
-            ToolColumn(false,-264);
-            ToolColumn(true,264);
+            offers.gameObject.SetActive(false);
+            shopScience.text="Наука    "+link.Lab.Science;
+            ShopButton("Инструменты",-113,357,256,54,()=>SelectTab(0),shopTab==0);
+            ShopButton("Экипаж",120,357,188,54,()=>SelectTab(2),shopTab==2);
+            if (shopTab==2) CrewOffers();
+            else ToolBench();
+            offers.gameObject.SetActive(true);
         }
 
-        private void ToolColumn(bool lance,float x)
+        private void CrewOffers()
         {
-            bool locked=lance && !link.Lab.HasLance;
-            Caption(offers,lance ? "ТЕРМОЛУЧ" : "ГОРЕЛКА",x-93,36,284,21,Gold,TextAlignmentOptions.Left).characterSpacing=4;
-            if (locked) PriceButton(Research.Lance,x+124,36,222);
-            else Caption(offers,lance ? "Клавиша  2" : "Клавиша  1",x+139,36,192,16,Ice,TextAlignmentOptions.Right);
-            Offer(lance ? Research.LanceRadius : Research.BurnerRadius,"Радиус плавления",x,-32,470,locked);
-            Offer(lance ? Research.LanceReach : Research.BurnerReach,"Дальность",x,-107,470,locked);
-            Offer(lance ? Research.LancePower : Research.BurnerPower,"Мощность",x,-182,470,locked);
+            bool water=link.Progress.HasWater;
+            LabelOffer("Подготовка экипажа",-168,230,830,32,Color.white);
+            LabelOffer("Продлите смену или увеличьте награду для всего экипажа.",-168,181,830,20,Ice);
+            Offer(Research.Duration,"Длительность смены",0,95,1160);
+            Offer(Research.Sprint,"Скорость бега",0,-4,1160);
+            Offer(Research.Bonus,"Бонус к награде",0,-103,1160);
+            if (!water)
+            {
+                Paint(Box(offers,"Rule",0,-166,1160,1),Line);
+                LabelOffer(PlanetLayout.Active.HasWater ? "Сканер воды   ·   "+FieldGuide.ScanGoal(link.Lab,link.Progress.Melted)
+                    : "На этой карте нет водоёмов. Для полива почвы хватит водоплюя.",0,-212,1160,20,Ice);
+            }
+            else if (link.Lab.HasScanner)
+                Offer(Research.ScanRadius,"Радиус сканера   ·   T",0,-202,1160);
+            else
+            {
+                Paint(Box(offers,"Rule",0,-166,1160,1),Line);
+                LabelOffer("Сканер воды",-340,-191,480,19,Gold);
+                LabelOffer("T   Поиск воды подо льдом   ·   "+Number(link.Lab.Value(Research.ScanRadius))+" м",
+                    -280,-218,600,17,Ice);
+                PriceButton(Research.Scanner,469,-202,222);
+            }
         }
 
         private string Stat(Research item,int offset)
@@ -203,10 +200,10 @@ namespace LittlePlanet.PlanetSystem
         {
             bool available=link.CanPurchase(item);
             int level=link.Lab.Level(item);
-            bool unlock=item is Research.Lance or Research.Scanner;
+            bool unlock=item==Research.Scanner;
             string title=(unlock ? "Открыть    " : "")+link.Lab.Price(item);
             var label=Choice(title,x,y,width,()=>{
-                if (shopTabs==null || steam.OverlayActive || level!=link.Lab.Level(item)) return;
+                if (!terminalActive || closingTerminal || steam.OverlayActive || level!=link.Lab.Level(item)) return;
                 if (link.PurchaseAt(item,deckEye) && link.Leader) UpdateBalance();
             },available,offers);
             var button=label.transform.parent.GetComponent<Button>();

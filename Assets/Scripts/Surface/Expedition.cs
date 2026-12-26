@@ -15,6 +15,18 @@ namespace LittlePlanet.PlanetSystem
         internal bool Loading { get; private set; }
         internal bool InFlight => session!=null && session.InFlight;
         internal bool ThirdPerson { get; set; }
+        private FieldTool? preferredTool;
+        internal FieldTool Equipped => preferredTool is FieldTool tool && Link.Lab.HasTool(tool)
+            ? tool : Link.Lab.DefaultTool;
+        internal bool WaterMode => Equipped==FieldTool.Water || Equipped==FieldTool.Duo && duoWater;
+        private bool duoWater;
+
+        internal void SelectTool(FieldTool tool,bool? water=null)
+        {
+            if (!Link.Lab.HasTool(tool)) return;
+            preferredTool=tool;
+            if (tool==FieldTool.Duo && water.HasValue) duoWater=water.Value;
+        }
         internal bool WaterAnnounced { get; set; }
         internal static float Sensitivity => PlayerPrefs.GetFloat("LookSpeed",1);
         internal static int Fov => PlayerPrefs.GetInt("FieldOfView",73);
@@ -98,6 +110,8 @@ namespace LittlePlanet.PlanetSystem
                 surface=null;
                 ownsWorld=false;
                 ThirdPerson=false;
+                preferredTool=null;
+                duoWater=false;
                 WaterAnnounced=false;
                 world=null;
                 Link.Duration=seconds;

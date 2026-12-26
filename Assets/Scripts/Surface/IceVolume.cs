@@ -70,7 +70,16 @@ namespace LittlePlanet.PlanetSystem
         private double removed;
         internal float MeltFraction => (float)(removed/accessible);
         internal float GlobalMeltFraction => Mathf.Clamp01((float)(removed/totalVolume));
-        internal IEnumerable<int> Modified => edits.Keys;
+        // Density records keep their original nonnegative IDs. Soil has a
+        // separate key so live irrigation never has to resend an ice field.
+        internal IEnumerable<int> Modified
+        {
+            get
+            {
+                foreach (int id in edits.Keys) yield return id;
+                foreach (int id in gardens.Keys) yield return ~id;
+            }
+        }
         internal int BlockCount => blocks.Length;
         internal void PlaceShuttleShadow(Vector3 position,Vector3 forward)
         {
@@ -395,6 +404,7 @@ namespace LittlePlanet.PlanetSystem
 
         private void Schedule(int id)
         {
+            if (gardens.TryGetValue(id,out var soil)) QueueSoil(id,soil);
             if (edits[id].scheduled) return;
             edits[id].scheduled=true;
             dirty.Enqueue(id);
@@ -431,7 +441,7 @@ namespace LittlePlanet.PlanetSystem
                 if (Time.realtimeSinceStartupAsDouble>=deadline) break;
             }
             PublishChanges();
-            return dirty.Count==0;
+            return dirty.Count==0 && FlushSoil(deadline);
         }
 
         internal void Flush()
@@ -440,6 +450,7 @@ namespace LittlePlanet.PlanetSystem
             foreach (int id in distant) Rebuild(id);
             distant.Clear();
             PublishChanges();
+            FlushSoil(double.PositiveInfinity);
         }
 
         // Guests always receive the complete density field. Near the player
@@ -496,7 +507,8 @@ namespace LittlePlanet.PlanetSystem
                 distant.RemoveRange(keep,distant.Count-keep);
             }
             PublishChanges();
-            return dirty.Count==0;
+            bool planted=FlushSoil(deadline);
+            return dirty.Count==0 && planted;
         }
 
         private static bool BehindPlanet(Vector3 viewer,Bounds box)
@@ -543,6 +555,7 @@ namespace LittlePlanet.PlanetSystem
         internal void WriteBlock(BinaryWriter w,int id)
         {
             w.Write(id);
+            if (id<0) { WriteSoil(w,~id); return; }
             var field=edits[id].field;
             int i=0;
             while (i<Samples)
@@ -560,6 +573,7 @@ namespace LittlePlanet.PlanetSystem
         internal void ReadBlock(BinaryReader r,bool inspect=false)
         {
             int id=r.ReadInt32();
+            if (id<0) { ReadSoil(r,~id,inspect); return; }
             if ((uint)id>=blocks.Length) throw new InvalidDataException();
             var field=Activate(id).field;
             // An absolute repair may restore intact samples when a fragment lands.
@@ -583,6 +597,7 @@ namespace LittlePlanet.PlanetSystem
         public void Dispose()
         {
             root.SetActive(false);
+            DisposeSoil();
             foreach (var part in edits.Values) Object.Destroy(part.mesh);
             foreach (var page in pages) Object.Destroy(page.mesh);
             Object.Destroy(root);

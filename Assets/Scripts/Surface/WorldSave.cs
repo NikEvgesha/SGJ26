@@ -7,7 +7,7 @@ namespace LittlePlanet.PlanetSystem
     // One local checkpoint per authored layout. Never apply old block IDs to edited terrain.
     internal sealed class WorldSave
     {
-        const int Version=1;
+        const int Version=2;
         internal static string Folder=Path.Combine(Application.persistentDataPath,"Worlds");
         static string Slot => Path.Combine(Folder,PlanetLayout.Active.Revision+".world");
         internal static bool Exists => File.Exists(Slot) || File.Exists(Slot+".bak");
@@ -80,13 +80,14 @@ namespace LittlePlanet.PlanetSystem
             try
             {
                 using var r=new BinaryReader(File.OpenRead(path));
-                if (r.ReadInt32()!=Version || r.ReadString()!=PlanetLayout.Active.Revision)
+                int version=r.ReadInt32();
+                if (version is not (1 or Version) || r.ReadString()!=PlanetLayout.Active.Revision)
                     throw new InvalidDataException();
                 var save=new WorldSave { Shift=r.ReadInt32(), Duration=r.ReadInt32() };
                 float melted=r.ReadSingle(), atmosphere=r.ReadSingle(), biomass=r.ReadSingle();
                 if (save.Shift<0 || save.Shift==int.MaxValue || save.Duration<1 || save.Duration>86400 ||
                     !(melted>=0 && melted<=1 && atmosphere>=0 && atmosphere<=100 &&
-                    biomass>=0 && biomass<=float.MaxValue) || !save.Lab.Read(r,false))
+                    biomass>=0 && biomass<=float.MaxValue) || !save.Lab.Read(r,false,version==1))
                     throw new InvalidDataException();
                 save.Progress=new PlanetProgress(melted,atmosphere,biomass);
                 save.Globe=ReadBytes(r,192*1024);
@@ -94,6 +95,12 @@ namespace LittlePlanet.PlanetSystem
                 if ((save.Globe!=null && !OrbitalMelt.Valid(save.Globe,0)) ||
                     (save.Ice==null ? save.Shift>0 : save.Ice.Length<16) ||
                     r.BaseStream.Position!=r.BaseStream.Length) throw new InvalidDataException();
+                // Expedition.SaveIce begins with the terrain and mountain
+                // seeds and a double containing total removed cubic metres.
+                double removed=save.Ice==null ? 0 : BitConverter.ToDouble(save.Ice,2*sizeof(int));
+                if (!(removed>=0 && removed<float.MaxValue)) throw new InvalidDataException();
+                if (version==1) save.Lab.RestoreVolume((float)removed);
+                else if (save.Lab.TotalMelted!=(float)removed) throw new InvalidDataException();
                 return save;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException or UnauthorizedAccessException or ArgumentException)

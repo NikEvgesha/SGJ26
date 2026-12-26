@@ -49,7 +49,7 @@ Shader "LittlePlanet/OrbitalGlobe"
                 float3 p=normalize(i.p);
                 float3 n=TransformObjectToWorldDir(p);
                 float3 v=GetWorldSpaceNormalizeViewDir(i.world);
-                float light=dot(n,normalize(float3(-.84,.57,-.16)));
+                float light=dot(n,normalize(float3(-.84,.57,v.z>0 ? .46 : -.16)));
                 float edge=1-saturate(dot(v,n));
                 float3 q=p*4+noise(p*6)*.8;
                 float field=noise(q)*.55+noise(q*2.7)*.25+noise(q*7)*.12+noise(q*20)*.08;
@@ -78,6 +78,10 @@ Shader "LittlePlanet/OrbitalGlobe"
                 half3 c=ice*(.026+.97*smoothstep(-.25,.84,light));
                 c+=half3(.04,.31,.57)*pow(edge,2.4)*(.55+.45*light);
                 c+=half3(.58,.88,1)*pow(edge,8)*smoothstep(-.46,.38,light);
+                if(v.z>0){
+                    float glow=pow(edge,3.5);
+                    c+=half3(.034,.45,.87)*glow+half3(.093,.185,.30)*pow(edge,9);
+                }
                 return half4(c,1);
             }
             ENDHLSL

@@ -10,6 +10,7 @@ namespace LittlePlanet.PlanetSystem
         private const float BodyRadius=.18f, BodyHeight=1.04f, Step=.18f;
         private readonly RaycastHit[] supports=new RaycastHit[24];
         internal IceVolume Volume { get; }
+        internal bool InBelt(Vector3 position) => Mathf.Abs(position.normalized.y)<=latitudeLimit;
 
         private float Bed(Vector3 up)
         {
@@ -140,7 +141,7 @@ namespace LittlePlanet.PlanetSystem
             }
             if (!ice) return false;
             contact=tr.InverseTransformPoint(hit.point);
-            allowed=Mathf.Abs(contact.normalized.y)<=latitudeLimit;
+            allowed=InBelt(contact);
             return true;
         }
 

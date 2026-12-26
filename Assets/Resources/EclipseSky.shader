@@ -10,6 +10,7 @@ Shader "LittlePlanet/EclipseSky"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "OrbitBackdrop.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _Surface;
             CBUFFER_END
@@ -41,6 +42,7 @@ Shader "LittlePlanet/EclipseSky"
             {
                 float2 screen = i.proj.xy / i.proj.w;
                 float2 p = (screen - 0.5) * float2(_ScaledScreenParams.x/_ScaledScreenParams.y,1);
+                if (_Surface>2.5) return half4(cabinSky(normalize(i.ray)),1);
                 if (_Surface > 0)
                 {
                     bool menu=_Surface>1.5;

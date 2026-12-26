@@ -40,7 +40,7 @@ namespace LittlePlanet.PlanetSystem
                         Quaternion.LookRotation(target-position,rotation*Vector3.up));
                     suit??=new SurfaceGear(parent,false,station);
                     suit.Visible(true);
-                    if (!station) suit.Equip(pose.lance);
+                    if (!station) suit.Equip(pose.tool,pose.watering,pose.rank);
                     suit.Place(eye,pose,target,local:true);
                     return true;
                 }

@@ -7,6 +7,10 @@ namespace LittlePlanet.PlanetSystem
 {
     internal enum Stage : byte { Menu, Hub, Planet, End }
 
+    // This visit only. Late arrivals see the same departure advice as the host.
+    [Flags]
+    internal enum HubPurchase : byte { None=0, Upgrade=1, Lance=2, Scanner=4, Water=8, Duo=16 }
+
     internal readonly struct PlanetProgress
     {
         internal readonly float Melted, Atmosphere, BiomassKg;
@@ -73,8 +77,10 @@ namespace LittlePlanet.PlanetSystem
         public bool IsHost => transport.IsHost;
         public IReadOnlyCollection<ulong> ConnectedPeers => ready;
         public event Action<ulong,byte[]> Received;
+        public event Action<ulong> PeerClosed;
         internal Stage Target { get; private set; }
         internal PlanetProgress Progress { get; set; }
+        internal HubPurchase Purchases { get; private set; }
         internal bool Leader => LobbyId==0 || IsHost;
         internal int Shift { get; private set; }
         internal int Duration { get; set; }=30;
@@ -86,9 +92,25 @@ namespace LittlePlanet.PlanetSystem
             this.transport=transport;
             this.clock=clock;
             transport.Received+=Receive;
+            transport.PeerClosed+=DropPeer;
         }
 
-        public void Dispose() => transport.Received-=Receive;
+        private void DropPeer(ulong id)
+        {
+            ready.Remove(id);
+            landed.Remove(id);
+            passengers.Remove(id);
+            sentGlobe.Remove(id);
+            returnVotes.Remove(id);
+            nextStatus=0;
+            PeerClosed?.Invoke(id);
+        }
+
+        public void Dispose()
+        {
+            transport.Received-=Receive;
+            transport.PeerClosed-=DropPeer;
+        }
 
         internal void Go(Stage where)
         {
@@ -121,6 +143,7 @@ namespace LittlePlanet.PlanetSystem
         {
             if (where!=Stage.Hub || Target!=Stage.End) GlobeMap=null;
             Target=where;
+            Purchases=HubPurchase.None;
             Stats=new ShiftStats();
             sentGlobe.Clear();
             if (where==Stage.Menu)
@@ -181,7 +204,7 @@ namespace LittlePlanet.PlanetSystem
         }
 
         internal bool CanPurchase(Research item) =>
-            (Progress.HasWater || item is not (Research.Scanner or Research.ScanRadius)) && Lab.CanBuy(item);
+            (Progress.HasWater || item is not (Research.Scanner or Research.ScanRadius)) && Lab.CanBuy(item,Progress.BiomassKg);
 
         internal bool PurchaseAt(Research item,Vector3 position)
         {
@@ -200,7 +223,15 @@ namespace LittlePlanet.PlanetSystem
 
         private bool PurchaseLevel(Research item,int expectedLevel)
         {
-            if (!CanPurchase(item) || !Lab.Buy(item,expectedLevel)) return false;
+            if (!CanPurchase(item) || !Lab.Buy(item,expectedLevel,Progress.BiomassKg)) return false;
+            Purchases|=item switch
+            {
+                Research.Scanner=>HubPurchase.Scanner,
+                Research.Lance=>HubPurchase.Lance,
+                Research.Water=>HubPurchase.Water,
+                Research.Duo=>HubPurchase.Duo,
+                _=>HubPurchase.Upgrade
+            };
             if (item==Research.Duration) Duration+=CrewResearch.ExtraSeconds;
             PlayLog.Event($"upgrade={item} level={Lab.Level(item)} balance={Lab.Science}");
             Purchased?.Invoke();
@@ -302,6 +333,7 @@ namespace LittlePlanet.PlanetSystem
                 w.Write((byte)(Target==Stage.Planet ? LandingCount : ReturnCount));
                 w.Write((byte)PlayerCount);
                 if (Target==Stage.Planet) w.Write(Running);
+                if (Target==Stage.Hub) w.Write((byte)Purchases);
                 Lab.Write(w,Target==Stage.End);
                 if (Target is Stage.Planet or Stage.End) Stats.Write(w);
                 if (Target==Stage.Hub)
@@ -343,7 +375,15 @@ namespace LittlePlanet.PlanetSystem
                     passengerBytes--;
                     running=r.ReadBoolean();
                 }
-                if (stage==Stage.Hub) passengerBytes-=3*sizeof(float);
+                var purchases=HubPurchase.None;
+                if (stage==Stage.Hub)
+                {
+                    passengerBytes-=3*sizeof(float)+1;
+                    if (passengerBytes<0) return;
+                    purchases=(HubPurchase)r.ReadByte();
+                    if ((purchases&~(HubPurchase.Upgrade|HubPurchase.Lance|HubPurchase.Scanner|
+                        HubPurchase.Water|HubPurchase.Duo))!=0) return;
+                }
                 int rows=0;
                 if (stage is Stage.Planet or Stage.End)
                 {
@@ -374,6 +414,7 @@ namespace LittlePlanet.PlanetSystem
                 else Target=stage;
                 if (stats!=null) Stats=stats;
                 Progress=progress;
+                Purchases=purchases;
                 Shift=shift;
                 Duration=duration;
                 reportedVotes=votes;

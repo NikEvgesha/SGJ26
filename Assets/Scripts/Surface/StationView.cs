@@ -4,8 +4,8 @@ using Object=UnityEngine.Object;
 
 namespace LittlePlanet.PlanetSystem
 {
-    // All deck geometry is static. Bake the pieces into one mesh per finish.
-    internal sealed class StationView : StationModel
+    // Gameplay anchors match the metres and axes of the exported deck.
+    internal sealed partial class StationView : StationModel
     {
         internal const float EyeHeight=1.53f;
         internal const float SuitScale=EyeHeight/PlanetIce.EyeHeight;
@@ -13,6 +13,9 @@ namespace LittlePlanet.PlanetSystem
         internal readonly Transform Globe;
         private byte[] shownMap;
         private Texture2D meltTexture;
+        private readonly DeckLighting lighting;
+        internal void LightDeck(bool playing,Vector3 eye,StationCrew crew=null,bool onFoot=true) =>
+            lighting?.Refresh(playing,eye,crew,onFoot);
 
         internal void ApplyGlobeMap(byte[] map)
         {
@@ -24,32 +27,51 @@ namespace LittlePlanet.PlanetSystem
             meltTexture=OrbitalMelt.Texture(map,out float yaw);
             globe.SetTexture("_MeltMap",meltTexture);
             globe.SetFloat("_ShowMelt",1);
-            Globe.rotation=Quaternion.Euler(0,yaw,0);
+            Globe.rotation=Quaternion.Euler(0,yaw-180,0);
         }
-        private static readonly Vector3 pad=new(2.7f,0,2.15f);
-        private static readonly Quaternion orientation=Quaternion.Euler(0,-123,0);
-        private static readonly Vector3 monitor=new(-4.35f,2.52f,3.04f);
-        private static readonly Quaternion monitorAngle=Quaternion.Euler(0,-26,0);
-        internal const float TerminalScale=.8f;
-        internal static readonly Vector3 Terminal=new(-.15f,1.3f*TerminalScale,-.35f);
-        internal static readonly Quaternion TerminalAngle=Quaternion.identity;
+        // One through lane on the left. The launch bay and refit bench share the right side.
+        private const float StairX=-2.65f, StairHalfWidth=2.4f;
+        private static readonly Vector3 pad=new(4.25f,0,-.35f);
+        private static readonly Quaternion orientation=Quaternion.Euler(0,180,0);
+        private static readonly Vector3 monitor=new(-7.58f,2.044f,-9.403f);
+        private static readonly Quaternion monitorAngle=Quaternion.Euler(0,180,0);
+        internal const float TerminalScale=.9f;
+        internal static readonly Vector3 Terminal=new(.83f,1.3f*TerminalScale,-3.08f);
+        internal static readonly Quaternion TerminalAngle=Quaternion.Euler(0,145,0);
+
+        // Two staggered rows leave the lift, the hatch and the stair clear for all eight crew.
+        internal static Vector3 Spawn(int slot,bool returning)
+        {
+            int row=slot/4;
+            float x=(returning ? -.18f : -1.57f)-(slot%4)*1.05f-row*.19f;
+            return new Vector3(x,EyeHeight,(returning ? -.58f : -1.42f)+row*1.15f);
+        }
+
+        internal static float ArrivalYaw(int slot,bool returning,bool upgrade)
+        {
+            // Frame the board and the window beside the terminal for the lead player.
+            if (upgrade && slot==0) return -169;
+            Vector3 direction=(upgrade ? Terminal : Hatch)-Spawn(slot,returning);
+            return Mathf.Atan2(direction.x,direction.z)*Mathf.Rad2Deg+(upgrade ? 0 : 3);
+        }
+
         internal static bool AtTerminal(Vector3 eye)
         {
             var p=Quaternion.Inverse(TerminalAngle)*(eye-Terminal);
-            return p.z<0 && Mathf.Abs(p.x)<=1.32f && p.x*p.x+p.z*p.z<=2.1f*2.1f;
+            return p.z<0 && Mathf.Abs(p.x)<=1.09f && p.x*p.x+p.z*p.z<=2f*2f;
         }
-        internal static Vector3 Hatch => pad+orientation*new Vector3(-1.48f,1.62f,-.09f);
+        internal static Vector3 Hatch => pad+orientation*new Vector3(1.48f,1.62f,-.09f);
         internal static bool AtHatch(Vector3 p)
         {
             // Boarding uses the same deck position locally and on the host.
             p.y=EyeHeight;
-            return (Hatch-p).sqrMagnitude<2.35f*2.35f;
+            return (Hatch-p).sqrMagnitude<2.10f*2.10f && !AtTerminal(p);
         }
 
         internal void ShowShuttle()
         {
-            Camera.transform.position=pad+new Vector3(-.18f,2.65f,-7.35f);
-            Camera.transform.LookAt(pad+new Vector3(0,1.04f,0));
+            Camera.transform.position=pad+new Vector3(-1.19f,2.83f,-8.74f);
+            Camera.transform.LookAt(pad+new Vector3(.02f,1.41f,0));
             Camera.fieldOfView=Mathf.Max(44,2*Mathf.Atan(.55f/Camera.aspect)*Mathf.Rad2Deg);
         }
 
@@ -64,7 +86,7 @@ namespace LittlePlanet.PlanetSystem
             Camera.fieldOfView=Expedition.Fov;
             Camera.clearFlags=CameraClearFlags.Skybox;
             var sky=Own(new Material(Resources.Load<Shader>("EclipseSky")));
-            sky.SetFloat("_Surface",menu ? 2 : 1);
+            sky.SetFloat("_Surface",menu ? 2 : 3);
             eye.AddComponent<Skybox>().material=sky;
             var sun=new GameObject("Orbital sun").AddComponent<Light>();
             sun.transform.SetParent(root,false);
@@ -76,22 +98,21 @@ namespace LittlePlanet.PlanetSystem
                 Globe.gameObject.AddComponent<SphereCollider>().radius=1;
                 return;
             }
-            Globe.position=new Vector3(4,20,60);
-            Globe.localScale=Vector3.one*17.6f;
-            PaintHull();
-            Deck();
-            // The observation window has no visible mesh.
-            var window=root.gameObject.AddComponent<BoxCollider>();
-            window.center=new Vector3(0,4,5.55f);
-            window.size=new Vector3(16,8,.1f);
-            Kiosk();
-            Shuttle();
-            BakeDeck();
+            Globe.position=new Vector3(-7.30f,5.61f,-40);
+            Globe.localScale=Vector3.one*7.07f;
+            var ship=Habitat("Habitat",true);
+            var floor=ship.Find("Sole").GetComponent<MeshRenderer>();
+            var side=orientation*Vector3.right;
+            floor.sharedMaterial.SetVector("_Launch",new Vector4(pad.x,pad.z,side.x,side.z));
+            floor.sharedMaterial.SetFloat("_StairX",StairX);
+            lighting=new DeckLighting(Camera,floor);
+            BindDock(ship,floor,Shuttle());
         }
 
         public override void Dispose()
         {
             if (meltTexture!=null) Object.Destroy(meltTexture);
+            lighting?.Dispose();
             base.Dispose();
         }
 
@@ -126,78 +147,6 @@ namespace LittlePlanet.PlanetSystem
             return Render(globe,Own(new Material(Resources.Load<Shader>("OrbitalGlobe"))));
         }
 
-        private void Deck()
-        {
-            // One extra row behind the spawn point leaves room for the shoulder camera.
-            Part(slate,new(0,-.17f,-1),new(18,.3f,15));
-            for (int x=-4;x<4;x++)
-            for (int z=-4;z<3;z++)
-                Part(steel,new(1+2*x,-.05f,1+2*z),new(1.982f,.1f,1.982f));
-            Part(slate,new(0,8.5f,-1),new(18,.4f,15));
-            Part(steel,new(0,4,-8.2f),new(17,9,.5f));
-            Part(slate,new(0,1.65f,-7.91f),new(3.5f,3.3f,.21f));
-            Part(cyan,new(0,3.12f,-7.77f),new(2,.035f,.04f));
-            for (int j=-4;j<=3;j++)
-            {
-                Part(steel,new(0,8.18f,j*1.9f),new(17,.31f,.32f));
-                Part(strip,new(0,8,j*1.9f),new(10,.02f,.07f));
-            }
-            foreach (int side in new[]{-1,1})
-            {
-                Part(steel,new(side*8.15f,3.9f,-1),new(.4f,8.3f,15));
-                for (int z=-7;z<=5;z+=2)
-                {
-                    Part(slate,new(side*7.9f,3.5f,z),new(.36f,7,.2f));
-                    Part(white,new(side*7.74f,3.65f,z),new(.24f,6,.1f));
-                    Part(cyan,new(side*7.58f,2,z),new(.04f,1.45f,.05f));
-                }
-                // Angled viewport ribs and handrails.
-                Part(slate,new(side*7,4,5.64f),new(1.2f,9,1),new(0,0,side*12));
-                Part(white,new(side*6.92f,4,5.05f),new(.41f,9,.27f),new(0,0,side*12));
-                Part(strip,new(side*6.65f,4,4.95f),new(.044f,9,.06f),new(0,0,side*12));
-                Part(steel,new(side*5.45f,7.44f,5.54f),new(4.6f,1,.8f),new(0,0,-side*33));
-                Part(steel,new(side*1.55f,1.38f,-7.76f),new(.15f,3,.1f));
-                Part(white,new(side*.72f,1.45f,-7.79f),new(1.39f,2.88f,.1f));
-                Part(amber,new(side*.72f,1.1f,-7.70f),new(1.39f,.17f,.08f));
-                Part(slate,new(side*6.5f,.006f,-1),new(.2f,.012f,13.8f));
-                Part(cyan,new(side*6.5f,.014f,-1),new(.037f,.014f,13.6f));
-            }
-            Part(steel,new(0,.29f,5.55f),new(16,.58f,.78f));
-            Part(white,new(0,.59f,5.53f),new(16,.08f,.81f));
-            Part(cyan,new(0,.39f,5.14f),new(16,.03f,.05f));
-            Part(slate,new(0,1,5.35f),new(16,.072f,.12f));
-            for (int i=-4;i<=4;i++) Part(steel,new(i*1.8f,.8f,5.35f),new(.064f,.41f,.09f));
-            basis=Matrix4x4.TRS(monitor,monitorAngle,Vector3.one);
-            Part(slate,new(0,0,.12f),new(5.36f,3.32f,.26f));
-            Part(glass,Vector3.zero,new(5.08f,3.05f,.04f));
-            Part(steel,new(0,-2.08f,.1f),new(4.66f,.88f,.54f));
-            Part(slate,new(0,-2.42f,0),new(5.08f,.2f,.85f));
-            Part(cyan,new(0,-2.29f,-.18f),new(4.12f,.025f,.02f));
-            foreach (int side in new[]{-1,1})
-            {
-                Part(white,new(side*2.67f,0,.09f),new(.12f,3.18f,.27f));
-                Part(cyan,new(side*2.59f,0,-.02f),new(.026f,2.87f,.035f));
-                Part(white,new(side*2.12f,-2.02f,-.2f),new(.26f,.74f,.12f));
-            }
-        }
-
-        private void Kiosk()
-        {
-            basis=Matrix4x4.TRS(Terminal,TerminalAngle,Vector3.one*TerminalScale);
-            Part(slate,new(0,-1.23f,.04f),new(1.48f,.14f,.76f));
-            Part(steel,new(0,-.87f,.1f),new(1.12f,.62f,.42f));
-            Part(amber,new(0,-.91f,-.12f),new(1.14f,.12f,.04f));
-            Part(slate,new(0,0,.087f),new(1.84f,1.17f,.19f));
-            Part(glass,Vector3.zero,new(1.69f,1.025f,.04f));
-            Part(gold,new(0,-.55f,-.022f),new(.6f,.016f,.01f));
-            for (int i=-1;i<=1;i+=2)
-            {
-                Part(white,new(.92f*i,0,.065f),new(.095f,1.1f,.19f));
-                Part(amber,new(.92f*i,.38f,-.038f),new(.096f,.12f,.02f));
-                Part(gold,new(.87f*i,0,-.024f),new(.012f,.75f,.01f));
-            }
-        }
-
         internal RectTransform ProgressScreen() =>
             ScreenPanel("Planet progress",monitor,monitorAngle,new(840,504),.006f);
 
@@ -219,43 +168,79 @@ namespace LittlePlanet.PlanetSystem
             return rect;
         }
 
-        private void Shuttle()
+        private Transform Shuttle()
         {
-            basis=Matrix4x4.TRS(pad,orientation,Vector3.one);
-            Part(slate,new(0,.02f,0),new(6,.024f,6),default,PrimitiveType.Cylinder);
-            Part(steel,new(0,.05f,0),new(5.5f,.018f,5.5f),default,PrimitiveType.Cylinder);
-            Part(slate,new(0,.069f,0),new(3.1f,.005f,4.87f),default,PrimitiveType.Cylinder);
-            for (int i=0;i<36;i++)
-            {
-                float a=i*10*Mathf.Deg2Rad;
-                Part(i%3==0 ? gold : amber,new(2.87f*Mathf.Sin(a),.051f,2.87f*Mathf.Cos(a)),
-                    new(.4f,.02f,.077f),new(0,i*10,0));
-            }
             var ship=CreateShuttle();
-            ship.localPosition=pad+Vector3.up*.07f;
+            ship.localPosition=pad+Vector3.up*.027f;
             ship.localRotation=orientation;
             // Keep the shoulder camera outside the shell.
-            ship.gameObject.AddComponent<MeshCollider>().sharedMesh=ship.GetComponent<MeshFilter>().sharedMesh;
+            var shell=ship.GetComponentInChildren<MeshFilter>();
+            shell.gameObject.AddComponent<MeshCollider>().sharedMesh=shell.sharedMesh;
+            return ship;
         }
 
-        // The deck extends farther behind spawn than towards the window.
-        // Use the same bounds for local movement and incoming crew positions.
         internal static bool WithinDeck(Vector3 p) =>
-            Mathf.Abs(p.x)<=7.1f && p.z>=-7.3f && p.z<=4.8f;
+            Mathf.Abs(p.x)<=19.4f && p.z>=-9.38f && p.z<=13.35f;
 
-        internal bool CanWalk(Vector3 p)
+        internal static float Ground(Vector3 p)
+        {
+            if (p.z>=4) return 1.08f;
+            if (Mathf.Abs(p.x-StairX)<StairHalfWidth)
+                return Mathf.Clamp((p.z-1.39f)*.45f,0,1.08f);
+            return 0;
+        }
+
+        internal bool DoorOpen;
+        internal bool CanWalk(Vector3 p) => FloorClear(p,museum.Clear,garden.Clear,DoorOpen);
+
+        internal static bool FloorClear(Vector3 p,bool museumClear,bool gardenClear,bool washroomClear)
         {
             if (!WithinDeck(p)) return false;
+            float a=Mathf.Abs(p.x), z=p.z;
+            bool Inside(float x,float depth,float halfX,float halfZ) =>
+                Mathf.Abs(p.x-x)<halfX && Mathf.Abs(z-depth)<halfZ;
+            if (z<4.52f)
+            {
+                // The rails close the entire edge except at the new stair landing.
+                float across=Mathf.Abs(p.x-StairX);
+                if (z>3.61f && across>StairHalfWidth-.29f) return false;
+                if (z>1.3f && Mathf.Abs(across-(StairHalfWidth-.03f))<.28f) return false;
+                if (Inside(-5.85f,3.18f,.61f,.61f) || Inside(.53f,3.18f,.61f,.61f)) return false;
+
+                // Only the collection has a partition and arched entrance.
+                if (z< -2 && Mathf.Abs(p.x+10.6f)<.49f) return false;
+                if (z> -2.99f && Mathf.Abs(p.x+6.85f)<.51f) return false;
+                if (Inside(-5.81f,-1.69f,.68f,.68f)) return false;
+                if (Mathf.Abs(z+2.47f)<.58f && p.x< -6.4f && p.x> -11 &&
+                    (!museumClear || Mathf.Abs(p.x+8.74f)>1.01f)) return false;
+                if (Inside(14,-3.62f,1.93f,1.31f) || Inside(-14,-2.7f,3.68f,1.53f) ||
+                    Inside(-16,-6.68f,3.21f,1.08f) || Inside(10.15f,2.38f,1.49f,1.39f) ||
+                    (z>1.86f && p.x>7 && p.x<9) || (z>2.61f && a>7)) return false;
+                if (Inside(12.12f,2.85f,.81f,.86f) || Inside(18.83f,2.11f,.83f,.812f) || Inside(-18.9f,2,.83f,.812f)) return false;
+            }
+            if (p.x>5.815f && Mathf.Abs(z-6.47f)<.52f &&
+                (!gardenClear || Mathf.Abs(p.x-12.85f)>1.27f)) return false;
+            if (z>=6)
+            {
+                if (Mathf.Abs(a-5.75f)<.51f || Inside(-5.08f,6.94f,.64f,.64f) || Inside(5.08f,6.94f,.64f,.64f) || (a>4.21f && a<5.78f && Mathf.Abs(z-11.48f)<.69f)) return false;
+                if (Inside(0,9.35f,1.35f,2.1f) || Inside(3.85f,9,.94f,1.64f) ||
+                    Inside(-4.52f,9.66f,1.1f,.98f) || Inside(3.45f,12.47f,2.69f,1.05f)) return false;
+                if (p.x< -8 && p.x> -17.48f && (z>12.03f || z>7.61f && z<10.71f)) return false;
+                if (z>11.24f && p.x> -8.22f && p.x< -5.8f && (Mathf.Abs(p.x+6.87f)>.45f || z>12.55f || !washroomClear && Mathf.Abs(z-11.85f)<.25f)) return false;
+                if (Inside(-18.17f,12.91f,.76f,.76f) || Inside(-8.77f,12.91f,.76f,.76f)) return false;
+                for (int i=0;i<4;i++) if (Inside(8.3f+3*i,10.8f,1.04f,2.97f)) return false;
+            }
+            if (p.x<.35f && p.x> -4.52f && z< -9.09f) return false;
             Vector3 screen=Quaternion.Inverse(monitorAngle)*(p-monitor);
             if (Mathf.Abs(screen.x)<3.02f && Mathf.Abs(screen.z)<.73f) return false;
             Vector3 kiosk=Quaternion.Inverse(TerminalAngle)*(p-Terminal);
-            if (Mathf.Abs(kiosk.x)<1.03f && Mathf.Abs(kiosk.z)<.56f) return false;
+            if (Mathf.Abs(kiosk.x)<1.19f && Mathf.Abs(kiosk.z-.081f)<.67f) return false;
             Vector3 local=Quaternion.Inverse(orientation)*(p-pad);
             // Allow room for the splayed feet and the boarding steps on both sides.
             float x=Mathf.Abs(local.x);
             if (Mathf.Abs(local.z+.09f)<.62f && x<2.22f) return false;
             if (local.z>2.03f) return x>1.36f || local.z>2.72f;
-            return x>1.84f || local.z< -2.63f;
+            return x>1.89f || local.z< -2.84f;
         }
     }
 }

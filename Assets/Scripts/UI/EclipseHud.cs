@@ -293,8 +293,9 @@ namespace LittlePlanet.UI
             {
                 Label(settings.transform,Middle,0,-69,500,18,"WASD   движение       Мышь   обзор");
                 Label(settings.transform,Middle,0,-108,500,18,"Shift   бег       Ctrl   присесть       C   камера");
-                Label(settings.transform,Middle,0,-148,500,18,"Пробел   прыжок     ЛКМ   плавка     1 / 2   инструмент");
-                Label(settings.transform,Middle,0,-188,500,18,"Esc   кооператив       Tab   настройки");
+                Label(settings.transform,Middle,0,-228,500,17,"Esc   кооператив       Tab   настройки");
+                Label(settings.transform,Middle,0,-148,500,18,"Пробел   прыжок      1–4   инструменты");
+                Label(settings.transform,Middle,0,-188,500,18,"ЛКМ   действие       ПКМ   режим «Дуэта»");
                 menu.gameObject.SetActive(false);
                 return;
             }
@@ -399,6 +400,7 @@ namespace LittlePlanet.UI
 
         private void OnDestroy()
         {
+            toolStudio?.Dispose();
             if (flightSky!=null) Destroy(flightSky);
             if (planet!=null)
             {

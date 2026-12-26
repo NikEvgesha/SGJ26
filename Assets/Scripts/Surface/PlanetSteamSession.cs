@@ -49,6 +49,7 @@ namespace LittlePlanet.PlanetSystem
         public IReadOnlyList<PlanetLobby> Friends => friends;
         public IReadOnlyCollection<ulong> ConnectedPeers => connectedPeers;
         public event Action<ulong, byte[]> Received;
+        public event Action<ulong> PeerClosed;
 
         // Keep room for input, votes and clock updates. A delayed peer keeps
         // its own pending edits until Steam has drained the previous burst.
@@ -161,7 +162,7 @@ namespace LittlePlanet.PlanetSystem
         private const string GameKey = "game";
         private const string GameValue = "LittlePlanet.SnowCrew";
         private const string VersionKey = "protocol";
-        private static string ProtocolVersion => "station-13-" + PlanetLayout.Active.Revision;
+        private static string ProtocolVersion => "station-19-" + PlanetLayout.Active.Revision;
         private const string HostKey = "littleplanet_host";
         private const string FullKey = "littleplanet_full";
         private const string MemberCountKey = "littleplanet_members";
@@ -267,6 +268,8 @@ namespace LittlePlanet.PlanetSystem
                     return false;
                 }
 
+                // Resolve the player before the first scene can draw a local suit.
+                BindProfile(SteamUser.GetSteamID());
                 Application.quitting += OnApplicationQuitting;
                 return true;
             }
@@ -278,6 +281,12 @@ namespace LittlePlanet.PlanetSystem
                 ShutdownApi();
                 return false;
             }
+        }
+
+        private static void BindProfile(CSteamID id)
+        {
+            if (id.IsValid()) SuitStyle.UseProfile(id.m_SteamID);
+            else if (SuitStyle.ProfileId==0) SuitStyle.UseProfile(0,awaitingSteam:true);
         }
 
         private static void OnApplicationQuitting()
@@ -325,6 +334,8 @@ namespace LittlePlanet.PlanetSystem
                 ownsApi = true;
                 apiOwner = this;
                 self = SteamUser.GetSteamID();
+                // A connection outage must not move an offline fitting into a shared profile.
+                BindProfile(self);
                 IsAvailable = SteamUser.BLoggedOn();
                 Status = IsAvailable ? "Steam ready." : "Steam is connecting.";
                 lobbyCreated = CallResult<LobbyCreated_t>.Create(OnLobbyCreated);
@@ -354,6 +365,7 @@ namespace LittlePlanet.PlanetSystem
                 steamConnected = Callback<SteamServersConnected_t>.Create(_ =>
                 {
                     self = SteamUser.GetSteamID();
+                    BindProfile(self);
                     IsAvailable = true;
                     Status = "Steam ready.";
                     ReadLaunchLobby();
@@ -993,6 +1005,7 @@ namespace LittlePlanet.PlanetSystem
             connectedPeers.Remove(remote.User.m_SteamID);
             peerById.Remove(remote.User.m_SteamID);
             peers.Remove(remote.Connection);
+            PeerClosed?.Invoke(remote.User.m_SteamID);
         }
 
         private void DisconnectPeer(RemotePeer remote, string status, JoinFailureKind failure = JoinFailureKind.Transport)

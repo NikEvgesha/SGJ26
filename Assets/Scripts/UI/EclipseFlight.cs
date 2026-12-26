@@ -8,14 +8,14 @@ namespace LittlePlanet.UI
 {
     internal sealed partial class EclipseHud
     {
-        private const float FlightDuration=2.2f;
+        internal const float FlightDuration=2.2f;
         private RectTransform flight,flightSpark;
         private TMP_Text flightTitle,flightStatus;
         private Material flightSky;
         private Camera coveredCamera;
         private int coveredLayers;
         private CameraClearFlags coveredClear;
-        private float takeoff;
+        private float takeoff,reveal;
         private int flightReady,flightCrew;
         internal bool InFlight => flight!=null && flight.gameObject.activeSelf;
         internal bool LandingAllowed => !InFlight || Time.unscaledTime-takeoff>=FlightDuration;
@@ -49,11 +49,12 @@ namespace LittlePlanet.UI
             flightStatus.color=Halo;
         }
 
-        internal void ShowFlight(bool toHub)
+        internal void ShowFlight(bool toHub,bool flown=false)
         {
             if (flight==null) CreateFlight();
             flight.gameObject.SetActive(true);
-            takeoff=Time.unscaledTime;
+            takeoff=Time.unscaledTime-(flown ? FlightDuration : 0);
+            reveal=Time.unscaledTime+(flown ? .24f : 0);
             flightTitle.text=toHub ? "НА СТАНЦИЮ" : "К ПЛАНЕТЕ";
             flightStatus.text=toHub ? "Возвращение в хаб…" : "Подготовка к высадке…";
             flightReady=flightCrew=-1;
@@ -69,6 +70,15 @@ namespace LittlePlanet.UI
                 CloseFlight();
                 return;
             }
+            // Once the 3D flight has completed, a fast crew may only need a single
+            // round trip. Keep the landing view instead of flashing the loading art.
+            var overlay=flight.GetComponent<Canvas>();
+            if (prepared && coveredCamera==null && Time.unscaledTime<reveal)
+            {
+                overlay.enabled=false;
+                return;
+            }
+            overlay.enabled=true;
             // Only the overlay is visible. Skip the entire 3D world during streaming.
             if (coveredCamera==null && Camera.main is Camera cam)
             {

@@ -3,6 +3,7 @@ using LittlePlanet.RuntimeInput;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using Image=UnityEngine.UI.Image;
 
 namespace LittlePlanet.UI
 {
@@ -13,8 +14,10 @@ namespace LittlePlanet.UI
         private GameObject lobbyPanel, endScreen;
         private bool lobbyOpen;
         private TMP_Text crewStatus, countdown, roster, feedback;
-        private TMP_Text readyCount, heldTool, personalIce;
-        private double shownIce=-1;
+        private TMP_Text readyCount, personalIce, personalGrowth, shiftForecast;
+        private int shownForecast=-1;
+        private double shownIce=-1, shownGrowth=-1;
+        private int landingCount=-1, landingTotal=-1, shownCrew=-1;
         private EclipseButton returnButton;
         private int lastVotes=-1, lastPlayers=-1;
         private float nextRefresh;
@@ -28,7 +31,11 @@ namespace LittlePlanet.UI
             endScreen.SetActive(false);
             foreach (Transform child in endScreen.transform) Destroy(child.gameObject);
             lastVotes=lastPlayers=displayedTime=lastDecimetres=-1;
-            shownIce=-1;
+            shownIce=shownGrowth=-1;
+            shownForecast=-1;
+            landingCount=landingTotal=shownCrew=-1;
+            surfaceHudWidth=0;
+            nextRefresh=0;
             countdown.enabled=true;
             brushHint=null;
             waterTarget=null;
@@ -48,14 +55,28 @@ namespace LittlePlanet.UI
             var steam=surface.Steam;
             crewStatus=Label(root,TopRight,-304,-74,470,22,"",TextAlignmentOptions.Right,3);
             countdown=Label(root,new(.5f,1),0,-74,830,27,"",TextAlignmentOptions.Center,4);
-            reticle=Glyph(root,EclipseGlyph.Shape.Dot,0,0,34,34,Color.white);
-            reticle.rectTransform.localScale=Vector3.one*1.35f;
-            personalIce=Label(root,TopLeft,285,-138,438,21,"",TextAlignmentOptions.Left,2);
-            personalIce.color=Halo;
             MakeScannerHud();
-            heldTool=Label(root,new(0,0),282,84,440,22,"ГОРЕЛКА",TextAlignmentOptions.Left,4);
-            Label(root,new(0,0),235,53,345,17,"WASD  движение     Пробел  прыжок",TextAlignmentOptions.Left,2).color=Halo;
-            Label(root,new(0,0),257,29,389,17,"Shift  бег     Ctrl  присесть     C  камера",TextAlignmentOptions.Left,2).color=Halo;
+            MakeToolBar();
+            // The two personal counters and shared estimate sit on a single
+            // line below the clock. Hide the strip with the rest of the field UI.
+            var work=Rect(toolOverlay,"Shift progress",TopLeft,493,-121,904,40);
+            Draw<Image>(work,new Color(.022f,.068f,.11f,.81f));
+            var divider=new Color(.57f,.8f,1,.35f);
+            Draw<Image>(Rect(work,"Divider",Middle,-182,0,2,20),divider);
+            Draw<Image>(Rect(work,"Divider",Middle,88,0,2,20),divider);
+            personalIce=Label(work,Middle,-317,0,244,19,"");
+            personalIce.color=Color.white;
+            personalGrowth=Label(work,Middle,-47,0,244,19,"");
+            personalGrowth.color=new Color(.56f,.93f,.75f);
+            shiftForecast=Label(work,Middle,283,0,310,19,"");
+            shiftForecast.color=new Color(1,.83f,.55f);
+            ScienceIcon(shiftForecast);
+            foreach (var text in new[]{personalIce,personalGrowth,shiftForecast})
+            {
+                text.enableAutoSizing=true;
+                text.fontSizeMin=14;
+                text.fontSizeMax=19;
+            }
             lobbyPanel=Panel("Экипаж",640);
             var panel=lobbyPanel.transform;
             roster=Label(panel,Middle,0,140,494,16,"");
@@ -94,6 +115,9 @@ namespace LittlePlanet.UI
         static string IceAmount(double volume) =>
             (volume>0 && volume<.01 ? "<0,01" : volume.ToString("0.##").Replace('.',','))+" м³";
 
+        static string GrowthAmount(double kg) =>
+            (kg>0 && kg<.01 ? "<0,01" : kg.ToString("0.##").Replace('.',','))+" кг";
+
         void MakeResults()
         {
             var link=run.Link;
@@ -106,15 +130,25 @@ namespace LittlePlanet.UI
             Label(shade,Middle,0,top-66,800,46,"Конец смены",TextAlignmentOptions.Center,4);
             Glyph(shade,EclipseGlyph.Shape.Horizon,0,top-112,840,8,Halo);
             TMP_Text Left(float y,string text,float size=21) =>
-                Label(shade,Middle,-215,y,360,size,text,TextAlignmentOptions.Left);
+                Label(shade,Middle,-258,y,274,size,text,TextAlignmentOptions.Left);
             TMP_Text Right(float y,string text,float size=21) =>
-                Label(shade,Middle,304,y,182,size,text,TextAlignmentOptions.Right);
+                Label(shade,Middle,318,y,154,size,text,TextAlignmentOptions.Right);
+            TMP_Text Number(float x,float y,string text,float size=21)
+            {
+                var label=Label(shade,Middle,x,y,152,size,text,TextAlignmentOptions.Right);
+                label.enableAutoSizing=true;
+                label.fontSizeMin=15;
+                label.fontSizeMax=size;
+                return label;
+            }
             float header=top-150;
             Left(header,"Экипаж",18).color=Halo;
-            Label(shade,Middle,79,header,220,18,"Растоплено",TextAlignmentOptions.Right).color=Halo;
+            Number(-31,header,"Растоплено",18).color=Halo;
+            Number(132,header,"Выращено",18).color=Halo;
             Right(header,"Заработано",18).color=Halo;
             var names=new TMP_Text[count];
             var melted=new TMP_Text[count];
+            var grown=new TMP_Text[count];
             var earned=new TMP_Text[count];
             for (int i=0;i<count;i++)
             {
@@ -122,7 +156,8 @@ namespace LittlePlanet.UI
                 names[i]=Left(y,"");
                 names[i].richText=false;
                 names[i].overflowMode=TextOverflowModes.Ellipsis;
-                melted[i]=Label(shade,Middle,79,y,220,21,"",TextAlignmentOptions.Right);
+                melted[i]=Number(-31,y,"");
+                grown[i]=Number(132,y,"");
                 earned[i]=Right(y,"");
             }
             int offset=0;
@@ -133,14 +168,16 @@ namespace LittlePlanet.UI
                     bool active=i+offset<rows.Count;
                     names[i].gameObject.SetActive(active);
                     melted[i].gameObject.SetActive(active);
+                    grown[i].gameObject.SetActive(active);
                     earned[i].gameObject.SetActive(active);
                     if (!active) continue;
                     var item=rows[i+offset];
                     bool mine=item.Id==link.LocalPeerId;
                     string person=surface.Steam.GetPersonaName(item.Id) ?? (mine ? "Ты" : $"Игрок {i+offset+1}");
                     names[i].text=(mine && person!="Ты" ? "Ты   ·   " : "")+person.Replace('\n',' ').Replace('\r',' ');
-                    names[i].color=melted[i].color=mine ? new Color(1,.79f,.50f) : Color.white;
+                    names[i].color=melted[i].color=grown[i].color=mine ? new Color(1,.79f,.50f) : Color.white;
                     melted[i].text=IceAmount(item.Ice);
+                    grown[i].text=GrowthAmount(item.Grown);
                     earned[i].text="+"+item.Earned;
                 }
             }
@@ -158,13 +195,32 @@ namespace LittlePlanet.UI
             }
             float line=top-227-(count-1)*40;
             Glyph(shade,EclipseGlyph.Shape.Horizon,0,line,840,8,Halo);
-            Label(shade,Middle,0,line-33,800,20,
-                $"Всего растоплено   {IceAmount(lab.Melted)}      ·      Прирост биомассы   {lab.Grown:0.##} кг").color=Halo;
-            Label(shade,Middle,-160,line-73,470,19,"Базовая награда",TextAlignmentOptions.Left).color=Halo;
-            var basic=Label(shade,Middle,-121,line-73,140,19,"+"+lab.BaseReward,TextAlignmentOptions.Right);
+            // The figures above are individual shares of the payout. This
+            // breakdown uses the crew totals before applying its bonus once.
+            void Source(float x,EclipseGlyph.Shape symbol,Color tint,string title,string quantity,int science)
+            {
+                var mark=Glyph(shade,symbol,x+19,line-44,64,64,tint);
+                mark.rectTransform.localScale=Vector3.one*.63f;
+                Label(shade,Middle,x+134,line-30,162,18,title,TextAlignmentOptions.Left).color=tint;
+                var volume=Label(shade,Middle,x+134,line-58,162,21,quantity,TextAlignmentOptions.Left);
+                volume.enableAutoSizing=true;
+                volume.fontSizeMin=15;
+                volume.fontSizeMax=21;
+                var points=Number(x+295,line-44,"+"+science,23);
+                points.color=tint;
+                ScienceIcon(points);
+            }
+            Source(-395,EclipseGlyph.Shape.Snowflake,Halo,"Плавка льда",IceAmount(lab.Melted),
+                CrewResearch.IceScience(lab.Melted));
+            Source(24,EclipseGlyph.Shape.Seedling,new Color(.56f,.93f,.75f),"Озеленение",GrowthAmount(lab.Grown),
+                CrewResearch.GrowthScience(lab.Grown));
+            Draw<Image>(Rect(shade,"Divider",Middle,0,line-44,1,51),new Color(.57f,.8f,1,.35f));
+            line-=28;
+            Label(shade,Middle,-293,line-73,204,19,"Базовая награда",TextAlignmentOptions.Left).color=Halo;
+            var basic=Number(-100,line-73,"+"+lab.BaseReward,19);
             basic.color=Halo;
             ScienceIcon(basic);
-            Label(shade,Middle,172,line-73,296,19,$"Бонус экипажа   +{lab.BonusPercent}%",TextAlignmentOptions.Left).color=Halo;
+            Label(shade,Middle,136,line-73,224,19,$"Бонус экипажа   +{lab.BonusPercent}%",TextAlignmentOptions.Left).color=Halo;
             var bonus=Right(line-73,"+"+lab.BonusReward,19);
             bonus.color=Halo;
             ScienceIcon(bonus);
@@ -179,7 +235,23 @@ namespace LittlePlanet.UI
             ScienceIcon(balance);
             Label(shade,Middle,0,line-210,780,17,link.Leader ? run.SaveMessage : "Мир сохраняется у хоста").color=Halo;
             returnButton=ActionButton(shade,"Вернуться в хаб",0,line-263,420,link.ReturnToHub);
-            readyCount=Label(shade,Middle,0,line-321,540,23,"",TextAlignmentOptions.Center,2);
+            string goal=null;
+            if (!lab.HasDuo)
+            {
+                var tool=FieldGuide.NextTool(lab);
+                goal=FieldGuide.Name(tool)+"   ·   "+FieldGuide.Need(lab,tool,planet.BiomassKg);
+            }
+            else if (!lab.HasScanner && PlanetLayout.Active.HasWater)
+                goal="Сканер воды   ·   "+FieldGuide.ScanGoal(lab,planet.Ice.Volume.GlobalMeltFraction);
+            if (goal!=null)
+            {
+                var next=Label(shade,Middle,0,line-324,856,22,goal);
+                next.color=gold;
+                next.enableAutoSizing=true;
+                next.fontSizeMin=16;
+                next.fontSizeMax=22;
+            }
+            readyCount=Label(shade,Middle,0,line-(goal==null ? 321 : 365),540,23,"",TextAlignmentOptions.Center,2);
             readyCount.color=Halo;
         }
 
@@ -225,13 +297,13 @@ namespace LittlePlanet.UI
         private void UpdateSurfaceHud()
         {
             UpdateScannerHud();
+            UpdateToolBar();
             if (run.Link.Target==Stage.End)
             {
                 if (!endScreen.activeSelf)
                 {
                     Close();
                     planet.MenuOpen=true;
-                    reticle.enabled=false;
                     countdown.enabled=false;
                     var lab=run.Link.Lab;
                     planet.Currency.SetAmount(lab.Science);
@@ -258,34 +330,54 @@ namespace LittlePlanet.UI
                 }
                 return;
             }
+            int seconds=Mathf.CeilToInt(run.Link.Remaining);
+            if (!surface.Ready)
+            {
+                displayedTime=-1;
+                int ready=run.Link.Running ? -2 : run.Link.LandingCount;
+                if (ready!=landingCount || landingTotal!=run.Link.PlayerCount)
+                {
+                    landingCount=ready;
+                    landingTotal=run.Link.PlayerCount;
+                    countdown.color=Silver;
+                    countdown.text=run.Link.Running ? "Синхронизация планеты…" :
+                        $"Высадка   ·   Готовы {ready}/{landingTotal}";
+                }
+            }
+            else if (seconds!=displayedTime)
+            {
+                displayedTime=seconds;
+                landingCount=-1;
+                countdown.text=$"СМЕНА  {run.Link.Shift:00}     {seconds/60:00}:{seconds%60:00}";
+                countdown.color=seconds<=5 ? new Color(1,.72f,.41f) : Silver;
+            }
+            var steam=surface.Steam;
+            if (Time.unscaledTime<nextRefresh) return;
+            nextRefresh=Time.unscaledTime+.25f;
             double personal=run.Link.Stats.Melted(run.Link.LocalPeerId);
+            double biomass=run.Link.Stats.Grown(run.Link.LocalPeerId);
             if (personal!=shownIce)
             {
                 shownIce=personal;
                 personalIce.text="Растоплено тобой   "+IceAmount(personal);
             }
-            int seconds=Mathf.CeilToInt(run.Link.Remaining);
-            heldTool.text=!run.Link.Lab.HasLance ? "ГОРЕЛКА" :
-                surface.UsingLance ? "2   ТЕРМОЛУЧ      ·      1   горелка" : "1   ГОРЕЛКА      ·      2   термолуч";
-            if (!surface.Ready)
+            if (biomass!=shownGrowth)
             {
-                displayedTime=-1;
-                countdown.color=Silver;
-                countdown.text=run.Link.Running ? "Синхронизация планеты…" :
-                    $"Высадка   ·   Готовы {run.Link.LandingCount}/{run.Link.PlayerCount}";
+                shownGrowth=biomass;
+                personalGrowth.text="Выращено тобой   "+GrowthAmount(biomass);
             }
-            else if (seconds!=displayedTime)
+            int forecast=run.Link.Stats.ExpectedScience(run.Link.Lab);
+            if (forecast!=shownForecast)
             {
-                displayedTime=seconds;
-                countdown.text=$"СМЕНА  {run.Link.Shift:00}     {seconds/60:00}:{seconds%60:00}";
-                countdown.color=seconds<=5 ? new Color(1,.72f,.41f) : Silver;
+                shownForecast=forecast;
+                shiftForecast.text="Прогноз экипажа с бонусом   +"+forecast;
             }
-            var steam=surface.Steam;
-            reticle.enabled=surface.Ready && !planet.MenuOpen;
-            reticle.color=surface.Firing ? new Color(1,.64f,.18f) : surface.CanHeat ? Color.white : Muted;
-            if (Time.unscaledTime<nextRefresh) return;
-            nextRefresh=Time.unscaledTime+.25f;
-            crewStatus.text=steam.HasLobby ? $"Экипаж   {surface.CrewSize} / {steam.MaxPlayers}     Esc" : "Esc    Меню";
+            int size=steam.HasLobby ? surface.CrewSize : 0;
+            if (size!=shownCrew)
+            {
+                shownCrew=size;
+                crewStatus.text=steam.HasLobby ? $"Экипаж   {size} / {steam.MaxPlayers}     Esc" : "Esc    Меню";
+            }
             if (!lobbyOpen) return;
             string Name(ulong id)
             {
