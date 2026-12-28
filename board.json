@@ -204,7 +204,24 @@
       "updated": 1798456501048
     }
   ],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "T10",
+      "actor": "Евгеша",
+      "sid": "829c7123-86d6-4398-902e-05b4878a0338",
+      "agent": "Codex",
+      "resources": [
+        "Assets/Scripts/Surface/SnowballField.cs",
+        "Assets/Scripts/Surface/Snowballs.cs",
+        "Assets/Scripts/Surface/SnowballTests.cs",
+        "Assets/Scripts/Surface/PlanetSteamSession.cs",
+        "Assets/Scripts/Surface/IceVolume.cs",
+        "Assets/Scripts/Surface/SurfaceNetwork.cs"
+      ],
+      "started": 1798456693712,
+      "until": 1798457593712
+    }
+  ],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -578,6 +595,15 @@
       "id": "T10",
       "sid": "a3f46243-e607-4472-9131-5c65614c1055",
       "text": "Codex освободил · Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/Snowballs.cs.meta, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/SnowballTests.cs.meta, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Resources/CaveIce.shader, Assets/Scripts/UI/EclipseToolBar.cs, Assets/Scripts/Surface/SurfaceGear.cs, Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/SnowballField.cs.meta"
+    },
+    {
+      "key": "df056e80-eadf-4a69-9828-573c2c328ef1",
+      "at": 1798456693712,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T10",
+      "text": "Codex начал работу · Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/SurfaceNetwork.cs",
+      "sid": "829c7123-86d6-4398-902e-05b4878a0338"
     }
   ],
   "notes": [
