@@ -204,19 +204,7 @@
       "updated": 1798456863812
     }
   ],
-  "sessions": [
-    {
-      "id": "T10",
-      "actor": "Евгеша",
-      "sid": "df97129c-10e6-454d-9422-8cd9b94a78b0",
-      "agent": "Codex",
-      "resources": [
-        "Assets/Resources/CaveIce.shader"
-      ],
-      "started": 1798456727188,
-      "until": 1798457627188
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -625,6 +613,15 @@
       "id": "T10",
       "sid": "829c7123-86d6-4398-902e-05b4878a0338",
       "text": "Codex освободил · Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/SurfaceNetwork.cs"
+    },
+    {
+      "key": "56c1d228-4c72-4991-96e2-24356b5778c6",
+      "at": 1798456875439,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T10",
+      "sid": "df97129c-10e6-454d-9422-8cd9b94a78b0",
+      "text": "Codex освободил · Assets/Resources/CaveIce.shader"
     }
   ],
   "notes": [
