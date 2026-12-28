@@ -220,6 +220,17 @@
       ],
       "started": 1798456693712,
       "until": 1798457593712
+    },
+    {
+      "id": "T10",
+      "actor": "Евгеша",
+      "sid": "df97129c-10e6-454d-9422-8cd9b94a78b0",
+      "agent": "Codex",
+      "resources": [
+        "Assets/Resources/CaveIce.shader"
+      ],
+      "started": 1798456727188,
+      "until": 1798457627188
     }
   ],
   "events": [
@@ -604,6 +615,15 @@
       "id": "T10",
       "text": "Codex начал работу · Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/SurfaceNetwork.cs",
       "sid": "829c7123-86d6-4398-902e-05b4878a0338"
+    },
+    {
+      "key": "65ffde08-a14b-4192-baa1-ec6f2f85e608",
+      "at": 1798456727188,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T10",
+      "text": "Codex начал работу · Assets/Resources/CaveIce.shader",
+      "sid": "df97129c-10e6-454d-9422-8cd9b94a78b0"
     }
   ],
   "notes": [
