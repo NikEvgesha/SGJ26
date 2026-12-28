@@ -246,34 +246,7 @@
       "updated": 1798460589160
     }
   ],
-  "sessions": [
-    {
-      "id": "T12",
-      "actor": "Евгеша",
-      "sid": "e98bc80d-457f-4034-a0cd-8aab03739496",
-      "agent": "Codex",
-      "resources": [
-        "Assets/Scenes/SampleScene.unity",
-        "Assets/Scripts/Surface/IceVolume.cs",
-        "Assets/Scripts/Surface/ClimateSurface.cs",
-        "Assets/Scripts/Surface/SnowballField.cs",
-        "Assets/Scripts/Surface/SnowballTests.cs",
-        "Assets/Scripts/Surface/LandingSitesTests.cs",
-        "Assets/Scripts/Surface/FirstTreeTests.cs",
-        "Assets/Scripts/Surface/IceSettlement.cs",
-        "Assets/Scripts/Surface/SurfaceNetwork.cs",
-        "Assets/Scripts/Surface/PlanetSteamSession.cs",
-        "Assets/Scripts/Surface/WorldSave.cs",
-        "Assets/Scripts/Surface/Expedition.cs",
-        "Assets/Scripts/Surface/SurfaceIce.cs",
-        "Assets/Scripts/Surface/Snowballs.cs",
-        "Assets/Scripts/Surface/IceDepthTests.cs",
-        "Assets/Scripts/Surface/IceDepthTests.cs.meta"
-      ],
-      "started": 1798460110410,
-      "until": 1798461010410
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -776,6 +749,15 @@
       "action": "save",
       "id": "T12",
       "text": "Изменено · Покров 4,2 м · неравномерная сетка льда и 42 см снега · В работе → На проверке"
+    },
+    {
+      "key": "257ca8a6-1e01-4ec8-ab6e-3dce78f8464a",
+      "at": 1798460595629,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T12",
+      "sid": "e98bc80d-457f-4034-a0cd-8aab03739496",
+      "text": "Codex освободил · Assets/Scenes/SampleScene.unity, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/ClimateSurface.cs, Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/LandingSitesTests.cs, Assets/Scripts/Surface/FirstTreeTests.cs, Assets/Scripts/Surface/IceSettlement.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/WorldSave.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/IceDepthTests.cs, Assets/Scripts/Surface/IceDepthTests.cs.meta"
     }
   ],
   "notes": [
