@@ -183,7 +183,39 @@
       "updated": 1798450401623
     }
   ],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "T2",
+      "actor": "Евгеша",
+      "sid": "8656a115-3200-4c01-aaf9-c4566d54852a",
+      "agent": "Codex",
+      "resources": [
+        "Assets/Scripts/Surface/DeveloperPanel.cs",
+        "Assets/Scripts/Surface/DeveloperPanel.cs.meta",
+        "Assets/Scripts/Surface/DeveloperBalance.cs",
+        "Assets/Scripts/Surface/DeveloperBalance.cs.meta",
+        "Assets/Scripts/Surface/DeveloperBalanceTests.cs",
+        "Assets/Scripts/Surface/DeveloperBalanceTests.cs.meta",
+        "Assets/Scripts/Surface/CrewResearch.cs",
+        "Assets/Scripts/Surface/ClimateSurface.cs",
+        "Assets/Scripts/Surface/Expedition.cs",
+        "Assets/Scripts/Surface/ExpeditionLink.cs",
+        "Assets/Scripts/Surface/StationScene.cs",
+        "Assets/Scripts/Surface/SurfaceSession.cs",
+        "Assets/Scripts/Surface/SurfaceNetwork.cs",
+        "Assets/Scripts/Surface/PlanetSteamSession.cs",
+        "Assets/Scripts/UI/EclipseHud.cs",
+        "Assets/Scripts/Surface/StationBoarding.cs",
+        "Assets/Scripts/Surface/StationView.cs",
+        "Assets/Scripts/Surface/StationProgress.cs",
+        "Assets/Scripts/UI/EclipseSurfaceHud.cs",
+        "Assets/Scripts/Surface/ShiftStats.cs",
+        "Assets/Scripts/Surface/WorldSave.cs"
+      ],
+      "started": 1798452624332,
+      "until": 1798453524332
+    }
+  ],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -479,6 +511,15 @@
       "action": "move",
       "id": "T2",
       "text": "Перемещение · Бэклог → В работе · Евгеша"
+    },
+    {
+      "key": "b21e52a1-9112-4ba3-b3b3-505b0c6ac803",
+      "at": 1798452624332,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T2",
+      "text": "Codex начал работу · Assets/Scripts/Surface/DeveloperPanel.cs, Assets/Scripts/Surface/DeveloperPanel.cs.meta, Assets/Scripts/Surface/DeveloperBalance.cs, Assets/Scripts/Surface/DeveloperBalance.cs.meta, Assets/Scripts/Surface/DeveloperBalanceTests.cs, Assets/Scripts/Surface/DeveloperBalanceTests.cs.meta, Assets/Scripts/Surface/CrewResearch.cs, Assets/Scripts/Surface/ClimateSurface.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/ExpeditionLink.cs, Assets/Scripts/Surface/StationScene.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/UI/EclipseHud.cs, Assets/Scripts/Surface/StationBoarding.cs, Assets/Scripts/Surface/StationView.cs, Assets/Scripts/Surface/StationProgress.cs, Assets/Scripts/UI/EclipseSurfaceHud.cs, Assets/Scripts/Surface/ShiftStats.cs, Assets/Scripts/Surface/WorldSave.cs",
+      "sid": "8656a115-3200-4c01-aaf9-c4566d54852a"
     }
   ],
   "notes": [
