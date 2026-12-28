@@ -202,6 +202,27 @@
       "done": null,
       "status": "На проверке",
       "updated": 1798457263274
+    },
+    {
+      "id": "T11",
+      "rev": 1,
+      "created": 1798458651657,
+      "creator": "Евгеша",
+      "title": "Мастерская · вкладки с дугами и анимацией затмения",
+      "owner": "Евгеша",
+      "area": "Интерфейс",
+      "version": "",
+      "due": "",
+      "priority": "P2",
+      "body": "Адаптировать старое переключение по линии горизонта для нового терминала улучшений. Сохранить четыре раздела, выбор мышью и Tab.",
+      "criteria": "",
+      "deps": "",
+      "stage": "",
+      "assigned": 1798458651657,
+      "started": 1798458651657,
+      "done": null,
+      "status": "В работе",
+      "updated": 1798458651657
     }
   ],
   "sessions": [],
@@ -648,6 +669,14 @@
       "id": "T10",
       "sid": "c74123a8-72c6-4731-9e43-549c343af48a",
       "text": "Codex освободил · Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/SnowballStack.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/SnowballStack.cs.meta"
+    },
+    {
+      "key": "8402448d-86f4-48bc-bc81-fe6a8be14e0f",
+      "at": 1798458651657,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T11",
+      "text": "Создано · Мастерская · вкладки с дугами и анимацией затмения · Без исполнителя · В работе · Евгеша"
     }
   ],
   "notes": [
