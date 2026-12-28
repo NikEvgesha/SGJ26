@@ -182,7 +182,34 @@
       "updated": 1798450020819
     }
   ],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "T9",
+      "actor": "Евгеша",
+      "sid": "c36acb7c-e495-4a1c-a220-52d9b4abe622",
+      "agent": "Codex",
+      "resources": [
+        "Assets/Resources/CaveIce.shader",
+        "Assets/Resources/IceOcean.shader",
+        "Assets/Scripts/FpsCounterText.cs",
+        "Assets/Scripts/Surface/BugReports.cs",
+        "Assets/Scripts/Surface/Expedition.cs",
+        "Assets/Scripts/Surface/StationCrew.cs",
+        "Assets/Scripts/Surface/StationScene.cs",
+        "Assets/Scripts/Surface/SurfaceGear.cs",
+        "Assets/Scripts/Surface/SurfaceIce.cs",
+        "Assets/Scripts/Surface/SurfaceNetwork.cs",
+        "Assets/Scripts/Surface/SurfaceSession.cs",
+        "Assets/Scripts/UI/BugReportWindow.cs",
+        "Assets/Scripts/UI/CrewMarkers.cs",
+        "Assets/Scripts/UI/CrewMarkers.cs.meta",
+        "Assets/Scripts/UI/EclipseScanner.cs",
+        "Assets/Scripts/UI/EclipseSurfaceHud.cs"
+      ],
+      "started": 1798450036677,
+      "until": 1798450936677
+    }
+  ],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -444,6 +471,15 @@
       "action": "save",
       "id": "T9",
       "text": "Создано · Перенести исправления кооператива, меток, отчётов и отображения льда и воды · Без исполнителя · В работе · Евгеша"
+    },
+    {
+      "key": "5d199ded-0856-48e4-94fb-8e43dfeeecc5",
+      "at": 1798450036677,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T9",
+      "text": "Codex начал работу · Assets/Resources/CaveIce.shader, Assets/Resources/IceOcean.shader, Assets/Scripts/FpsCounterText.cs, Assets/Scripts/Surface/BugReports.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/StationCrew.cs, Assets/Scripts/Surface/StationScene.cs, Assets/Scripts/Surface/SurfaceGear.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/UI/BugReportWindow.cs, Assets/Scripts/UI/CrewMarkers.cs, Assets/Scripts/UI/CrewMarkers.cs.meta, Assets/Scripts/UI/EclipseScanner.cs, Assets/Scripts/UI/EclipseSurfaceHud.cs",
+      "sid": "c36acb7c-e495-4a1c-a220-52d9b4abe622"
     }
   ],
   "notes": [
