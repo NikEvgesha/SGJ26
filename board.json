@@ -204,7 +204,32 @@
       "updated": 1798455556248
     }
   ],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "T10",
+      "actor": "Евгеша",
+      "sid": "a3f46243-e607-4472-9131-5c65614c1055",
+      "agent": "Codex",
+      "resources": [
+        "Assets/Scripts/Surface/Snowballs.cs",
+        "Assets/Scripts/Surface/Snowballs.cs.meta",
+        "Assets/Scripts/Surface/SnowballTests.cs",
+        "Assets/Scripts/Surface/SnowballTests.cs.meta",
+        "Assets/Scripts/Surface/IceVolume.cs",
+        "Assets/Scripts/Surface/SurfaceSession.cs",
+        "Assets/Scripts/Surface/SurfaceIce.cs",
+        "Assets/Scripts/Surface/SurfaceNetwork.cs",
+        "Assets/Scripts/Surface/PlanetSteamSession.cs",
+        "Assets/Resources/CaveIce.shader",
+        "Assets/Scripts/UI/EclipseToolBar.cs",
+        "Assets/Scripts/Surface/SurfaceGear.cs",
+        "Assets/Scripts/Surface/SnowballField.cs",
+        "Assets/Scripts/Surface/SnowballField.cs.meta"
+      ],
+      "started": 1798455739385,
+      "until": 1798456639385
+    }
+  ],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -552,6 +577,15 @@
       "id": "T10",
       "sid": "3b29ff6c-447e-4994-bbf2-1b8373840e43",
       "text": "Codex освободил · Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/Snowballs.cs.meta, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/SnowballTests.cs.meta, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/ClimateSurface.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/ExpeditionLink.cs, Assets/Scripts/Surface/WorldSave.cs, Assets/Resources/CaveIce.shader, Assets/Scripts/UI/EclipseSurfaceHud.cs"
+    },
+    {
+      "key": "a0a90faf-9a91-441e-8224-c76eda0e0cad",
+      "at": 1798455739385,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T10",
+      "text": "Codex начал работу · Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/Snowballs.cs.meta, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/SnowballTests.cs.meta, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Resources/CaveIce.shader, Assets/Scripts/UI/EclipseToolBar.cs, Assets/Scripts/Surface/SurfaceGear.cs, Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/SnowballField.cs.meta",
+      "sid": "a3f46243-e607-4472-9131-5c65614c1055"
     }
   ],
   "notes": [
