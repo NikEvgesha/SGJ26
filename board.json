@@ -267,24 +267,7 @@
       "updated": 1798461484704
     }
   ],
-  "sessions": [
-    {
-      "id": "T13",
-      "actor": "Евгеша",
-      "sid": "1d10a071-0bcb-4c27-8605-e256edfedcc6",
-      "agent": "Codex",
-      "resources": [
-        "Assets/Scripts/Surface/StationMenu.cs",
-        "Assets/Scripts/UI/EclipseGlyph.Home.cs",
-        "Assets/Scripts/UI/EclipseGlyph.Home.cs.meta",
-        "Assets/Scripts/UI/EclipseGlyph.cs",
-        "Assets/Resources/EclipseSky.shader",
-        "Assets/Resources/OrbitalGlobe.shader"
-      ],
-      "started": 1798461342951,
-      "until": 1798462242951
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -821,6 +804,15 @@
       "action": "save",
       "id": "T13",
       "text": "Изменено · Главное меню · вернуть затмение и анимированную звезду · В работе → На проверке"
+    },
+    {
+      "key": "a8c9f95a-b9b8-4aef-aad2-d21534faad42",
+      "at": 1798461490559,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T13",
+      "sid": "1d10a071-0bcb-4c27-8605-e256edfedcc6",
+      "text": "Codex освободил · Assets/Scripts/Surface/StationMenu.cs, Assets/Scripts/UI/EclipseGlyph.Home.cs, Assets/Scripts/UI/EclipseGlyph.Home.cs.meta, Assets/Scripts/UI/EclipseGlyph.cs, Assets/Resources/EclipseSky.shader, Assets/Resources/OrbitalGlobe.shader"
     }
   ],
   "notes": [
