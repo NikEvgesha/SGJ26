@@ -223,6 +223,27 @@
       "done": null,
       "status": "На проверке",
       "updated": 1798458962211
+    },
+    {
+      "id": "T12",
+      "rev": 1,
+      "created": 1798460092013,
+      "creator": "Евгеша",
+      "title": "Покров 4,2 м · неравномерная сетка льда и 42 см снега",
+      "owner": "Евгеша",
+      "area": "Планета",
+      "version": "",
+      "due": "",
+      "priority": "P2",
+      "body": "Сохранить мелкую сетку у поверхности и грунта, прежнюю толщину снега и проверить производительность плавки.",
+      "criteria": "",
+      "deps": "",
+      "stage": "",
+      "assigned": 1798460092013,
+      "started": 1798460092013,
+      "done": null,
+      "status": "В работе",
+      "updated": 1798460092013
     }
   ],
   "sessions": [],
@@ -703,6 +724,14 @@
       "id": "T11",
       "sid": "cd1eced7-9fd6-4d2c-8180-95e4c7d7f682",
       "text": "Codex освободил · Assets/Scripts/UI/EclipseHorizonTabs.cs, Assets/Scripts/UI/EclipseGlyph.cs, Assets/Scripts/Surface/StationTerminal.cs"
+    },
+    {
+      "key": "1f86a3f8-e948-4e30-90a9-3f3dff8b6e74",
+      "at": 1798460092013,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T12",
+      "text": "Создано · Покров 4,2 м · неравномерная сетка льда и 42 см снега · Без исполнителя · В работе · Евгеша"
     }
   ],
   "notes": [
