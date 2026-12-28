@@ -77,9 +77,9 @@ namespace LittlePlanet.PlanetSystem
             return r;
         }
 
-        private void Padlock(float x,float y,float scale,Color colour)
+        private void Padlock(float x,float y,float scale,Color colour,RectTransform parent=null)
         {
-            var body=Box(offers,"Lock",x,y,26,21);
+            var body=Box(parent ?? offers,"Lock",x,y,26,21);
             body.localScale=Vector3.one*scale;
             PanelFill(Box(body,"Loop",0,10,19,22),colour);
             PanelFill(Box(body,"Gap",0,10,11,14),Card);
@@ -288,7 +288,7 @@ namespace LittlePlanet.PlanetSystem
             }
             else
             {
-                LabelOffer($"1 м³ льда   +{CrewResearch.IceScience(1)}      4 м³   +{CrewResearch.IceScience(4)}      9 м³   +{CrewResearch.IceScience(9)} науки",386,37,554,20,Ice);
+                LabelOffer($"1 м³ льда   +{lab.IceReward(1)}      4 м³   +{lab.IceReward(4)}      9 м³   +{lab.IceReward(9)} науки",386,37,554,20,Ice);
                 LabelOffer("Первые образцы в каждой смене ценнее.",386,1,554,19,Ice);
             }
             float line=pair ? -103 : -74;

@@ -71,7 +71,7 @@ namespace LittlePlanet.PlanetSystem
         internal void ShowShuttle()
         {
             Camera.transform.position=pad+new Vector3(-1.19f,2.83f,-8.74f);
-            Camera.transform.LookAt(pad+new Vector3(.02f,1.41f,0));
+            Camera.transform.LookAt(pad+new Vector3(.02f,.36f,0));
             Camera.fieldOfView=Mathf.Max(44,2*Mathf.Atan(.55f/Camera.aspect)*Mathf.Rad2Deg);
         }
 
@@ -204,7 +204,7 @@ namespace LittlePlanet.PlanetSystem
                 // The rails close the entire edge except at the new stair landing.
                 float across=Mathf.Abs(p.x-StairX);
                 if (z>3.61f && across>StairHalfWidth-.29f) return false;
-                if (z>1.3f && Mathf.Abs(across-(StairHalfWidth-.03f))<.28f) return false;
+                if (z>1.3f && Mathf.Abs(across-StairHalfWidth)<.28f) return false;
                 if (Inside(-5.85f,3.18f,.61f,.61f) || Inside(.53f,3.18f,.61f,.61f)) return false;
 
                 // Only the collection has a partition and arched entrance.
@@ -227,7 +227,7 @@ namespace LittlePlanet.PlanetSystem
                     Inside(-4.52f,9.66f,1.1f,.98f) || Inside(3.45f,12.47f,2.69f,1.05f)) return false;
                 if (p.x< -8 && p.x> -17.48f && (z>12.03f || z>7.61f && z<10.71f)) return false;
                 if (z>11.24f && p.x> -8.22f && p.x< -5.8f && (Mathf.Abs(p.x+6.87f)>.45f || z>12.55f || !washroomClear && Mathf.Abs(z-11.85f)<.25f)) return false;
-                if (Inside(-18.17f,12.91f,.76f,.76f) || Inside(-8.77f,12.91f,.76f,.76f)) return false;
+                if (Inside(-18.17f,12.91f,.76f,.76f)) return false;
                 for (int i=0;i<4;i++) if (Inside(8.3f+3*i,10.8f,1.04f,2.97f)) return false;
             }
             if (p.x<.35f && p.x> -4.52f && z< -9.09f) return false;

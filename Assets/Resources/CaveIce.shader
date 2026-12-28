@@ -15,6 +15,7 @@ Shader "LittlePlanet/CaveIce"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Biome.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _Latitude;
                 float3 _LandingPad;
@@ -62,12 +63,18 @@ Shader "LittlePlanet/CaveIce"
                 half bands=pow(.5+.5*cos(depth*21+ripple),6);
                 half grain=(Hash(floor(p*240))-.5)*saturate(1-length(delta)*.22);
                 // Use the same planet-local latitude as the raycast, including cave walls.
-                float latitude=abs(normalize(i.local).y)-_Latitude;
+                float3 up=normalize(i.local);
+                half4 w=RegionWeights(up);
+                float latitude=abs(up.y)-_Latitude;
                 float width=max(.0006,fwidth(latitude)*.6);
                 half hard=smoothstep(-width,width,latitude);
-                half3 shallow=lerp(half3(.09,.60,.76),half3(.31,.24,.68),hard);
+                half3 tint=RegionalFrost(w,up.y);
+                half3 shallow=lerp(half3(.09,.60,.76)+.55*(tint-half3(.79,.90,1)),half3(.31,.24,.68),hard);
                 half3 deep=lerp(half3(.016,.14,.31),half3(.095,.045,.245),hard);
-                half3 frost=lerp(half3(.76,.91,1),half3(.38,.39,.83),hard);
+                half3 frost=lerp(tint,half3(.38,.39,.83),hard);
+                // Wind combs carry a trace of ochre over the sandstone basin.
+                half drift=.5+.5*sin(dot(i.local,float3(1.1,-1.6,2.4))+.66*ripple);
+                frost*=1-(1-hard)*drift*(.036+.095*w.y*(1-w.w));
                 half3 ice=lerp(shallow,deep,saturate(depth*.55))+bands*half3(.025,.065,.09);
                 half3 albedo=lerp(ice,frost-seam*half3(.20,.15,.1),snow);
                 Light sun=GetMainLight();

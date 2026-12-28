@@ -74,20 +74,39 @@ namespace LittlePlanet.PlanetSystem
             Caption(page,"L I T T L E",47,229,384,24,Ice,TextAlignmentOptions.Left);
             Caption(page,"PLANET",0,145,490,89,Color.white,TextAlignmentOptions.Left);
             Symbol(page,EclipseGlyph.Shape.Horizon,-12,71,520,8,Ice);
-            HomeChoice("Играть",0,Play,true);
-            HomeChoice("Присоединиться",-72,()=>Browse(false));
-            HomeChoice("Настройки",-144,Options);
-            HomeChoice("Выход",-216,Quit);
+            HomeChoice(WorldSave.FlightPreview ? "Проверка полётов" : WorldSave.TreePreview ? "Первое дерево" :
+                WorldSave.GardenPreview ? "Живая планета" : WorldSave.ClimatePreview ? "Открытие полюсов" : "Играть",0,Play,true);
+            if (!WorldSave.Preview) HomeChoice("Присоединиться",-72,()=>Browse(false));
+            HomeChoice("Настройки",WorldSave.Preview ? -72 : -144,Options);
+            HomeChoice("Выход",WorldSave.Preview ? -144 : -216,Quit);
             launchInvite=HomeChoice("Войти по приглашению",-288,()=>{
                 if (!steam.IsAvailable) notice.text="Для входа нужен Steam";
                 else Join(steam.LaunchLobby);
             },true).transform.parent.gameObject;
-            launchInvite.SetActive(steam.LaunchLobby!=0);
-            notice=Caption(page,"",-20,-344,440,16,Ice,TextAlignmentOptions.Left);
+            launchInvite.SetActive(!WorldSave.Preview && steam.LaunchLobby!=0);
+            string hint=WorldSave.FlightPreview ? $"Без сохранения   ·   {WorldSave.FlightBudget} науки на улучшения" :
+                WorldSave.ClimatePreview ? "Без сохранения   ·   Шесть площадок для высадки" :
+                WorldSave.TreePreview ? "Проверка без сохранения   ·   Инструменты открыты" :
+                PlanetLayout.Active.IsTrial ? $"Тест радиуса   ·   {PlanetLayout.Radius:0} м   ·   Отдельный мир" : "";
+            notice=Caption(page,hint,-20,-344,440,16,Ice,TextAlignmentOptions.Left);
         }
 
         private void Play()
         {
+            if (WorldSave.Preview)
+            {
+                if (Busy()) return;
+                run.PendingWorld=WorldSave.ReadPreview(link.Duration);
+                if (run.PendingWorld==null)
+                {
+                    notice.text=WorldSave.TreePreview ? "Не удалось загрузить пример FirstTree.world" :
+                        WorldSave.GardenPreview ? "Не удалось загрузить Garden.world" :
+                        WorldSave.ClimatePreview ? "Не удалось загрузить Climate.world" : "Не удалось начать проверку";
+                    return;
+                }
+                link.Go(Stage.Hub);
+                return;
+            }
             mode=ScreenMode.Play;
             if (!WorldSave.Exists) { SelectAccess(null); return; }
             Panel("Экспедиция",610,490);
@@ -294,7 +313,7 @@ namespace LittlePlanet.PlanetSystem
                 BugReportWindow.Show(canvas,face,()=>SetMenuDepth(true));
                 return;
             }
-            if (mode==ScreenMode.Home) launchInvite.SetActive(steam.LaunchLobby!=0);
+            if (mode==ScreenMode.Home) launchInvite.SetActive(!WorldSave.Preview && steam.LaunchLobby!=0);
             if (steam.InvitationJoinRevision!=inviteRevision)
             {
                 inviteRevision=steam.InvitationJoinRevision;

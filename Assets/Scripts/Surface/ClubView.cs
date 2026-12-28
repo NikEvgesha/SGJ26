@@ -100,7 +100,7 @@ namespace LittlePlanet.PlanetSystem
             shutter.localPosition=new Vector3(-6.87f,2.25f,11.85f);
             puck=Disc(root,0,.075f,.044f,Night);
             Disc(puck,.618f,.39f,.25f,0x315989);
-            puck.localPosition=Ice+Vector3.up*.018f;
+            puck.localPosition=PuckPosition(Vector2.zero);
             for (int i=0;i<2;i++)
             {
                 var t=strikers[i]=Group(root,"Striker");
@@ -138,7 +138,18 @@ namespace LittlePlanet.PlanetSystem
         }
 
         internal static Vector3 Square(int i) => Board+new Vector3(i%8-3.5f,0,i/8-3.5f)*.145f;
-        private static Vector3 OnIce(Vector2 v) => Ice+new Vector3(v.x,0,v.y);
+        // Keep the picking planes stable. The mesh bottoms meet the ice at 2.000 m
+        // and the checkerboard at 1.942 m, independently of the aiming camera.
+        private static Vector3 OnIce(Vector2 v) => Ice+new Vector3(v.x,-.011f,v.y);
+        private static Vector3 PuckPosition(Vector2 v) => OnIce(v)+Vector3.up*.021f;
+
+        private static float DartDepth(Vector2 hit)
+        {
+            // Embed the tip in the numbered face, the square backing or the wall.
+            if (hit.sqrMagnitude<=.639f*.639f) return .025f;
+            if (Mathf.Abs(hit.x)<=.81f && Mathf.Abs(hit.y)<=.81f) return .101f;
+            return .177f;
+        }
         private uint boardVersion=uint.MaxValue;
         private int previous=-2;
 
@@ -149,7 +160,7 @@ namespace LittlePlanet.PlanetSystem
             shutter.localPosition=pos;
             var h=club.Games[0];
             for (int i=0;i<2;i++) strikers[i].localPosition=OnIce(h.Handles[i]);
-            puck.localPosition=OnIce(h.Puck)+Vector3.up*.018f;
+            puck.localPosition=PuckPosition(h.Puck);
             var game=club.Games[1];
             if (!showingBoard) selected=-2;
             if (previous!=selected || game.Version!=boardVersion)
@@ -162,7 +173,7 @@ namespace LittlePlanet.PlanetSystem
                 {
                     int id=game.Board.Cells[i];
                     if (id==0 || (game.Board.Taken&(1UL<<i))!=0 || count>=24) continue;
-                    men[count].localPosition=Square(i)+Vector3.up*(i==selected?.033f:0);
+                    men[count].localPosition=Square(i)+Vector3.up*(i==selected?.029f:-.004f);
                     checkers[count].sharedMaterial=Paint(id%2==1?Light:Night);
                     men[count].gameObject.SetActive(true);
                     crowns[count].gameObject.SetActive(id>=3);
@@ -185,7 +196,7 @@ namespace LittlePlanet.PlanetSystem
                 var dart=darts[lastThrows-1];
                 dart.gameObject.SetActive(true);
                 flying=Mathf.Min(1,flying+dt*3.3f);
-                Vector3 end=Target+new Vector3(d.Hit.x,d.Hit.y,d.Hit.magnitude>.635f?.15f:0);
+                Vector3 end=Target+new Vector3(d.Hit.x,d.Hit.y,DartDepth(d.Hit));
                 Vector3 start=Target+new Vector3(.21f,-.13f,-2.38f);
                 dart.localPosition=Vector3.Lerp(start,end,flying)+Vector3.up*(.7f*flying*(1-flying));
                 dart.localRotation=Quaternion.LookRotation(end-start+Vector3.up*(.7f*(1-2*flying)));

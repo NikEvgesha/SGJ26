@@ -9,7 +9,7 @@ namespace LittlePlanet.PlanetSystem
     // Real ExpeditionLinks over an in-memory transport. No Steam login required.
     internal static class ClubTests
     {
-        private sealed class Wire : ISurfaceLink
+        internal sealed class Wire : ISurfaceLink
         {
             internal Wire Other;
             internal readonly Dictionary<ulong,Wire> Guests=new();
@@ -72,8 +72,11 @@ namespace LittlePlanet.PlanetSystem
             for (int i=0;i<3;i++) Pair(i);
             CheckDoors();
             CheckHubPurchases();
+            CheckFlightPlan();
+            ShipResearchTests.Run();
             CheckFieldTools();
             CheckWorldMigration();
+            CheckGardenMap();
             var prior=UnityEngine.Random.state;
             try
             {
@@ -89,6 +92,65 @@ namespace LittlePlanet.PlanetSystem
             }
             finally { UnityEngine.Random.state=prior; }
             Debug.Log("Club tests passed. Games, doors, outfit and world migration, eight crew poses, reconnect, tools and growth rewards.");
+        }
+
+        private static void CheckGardenMap()
+        {
+            var map=new OrbitalMelt();
+            Check(map.Pack()==null && !OrbitalMelt.HasTree(null),"untouched globe");
+            // Two adjacent samples straddle longitude 180 at the equator.
+            var west=new Vector3(-.002f,0,-1);
+            var east=new Vector3(.002f,0,-1);
+            map.Mark(west,14,true);
+            map.Mark(east,14,false);
+            byte[] old=map.Pack();
+            Check(old.AsSpan().SequenceEqual(new byte[]{0,128,15,255,129,14}) &&
+                OrbitalMelt.Valid(old,0) && !OrbitalMelt.HasTree(old),"legacy globe across seam");
+            map.MarkGreen(east,false);
+            byte[] grass=map.Pack();
+            Check(grass[5]==16 && OrbitalMelt.Valid(grass,0) && !OrbitalMelt.HasTree(grass),"grass without tree");
+            map.MarkGreen(east,true);
+            map.MarkGreen(east,true);
+            map.MarkGreen(east,false);
+            map.Mark(east,14,false);
+            byte[] bytes=map.Pack();
+            Check(bytes.AsSpan().SequenceEqual(new byte[]{0,128,15,255,129,17}) &&
+                OrbitalMelt.HasTree(bytes),"single root survives repeated samples");
+
+            var packet=new byte[bytes.Length+5];
+            bytes.CopyTo(packet,5);
+            Check(OrbitalMelt.Valid(packet,5) && !OrbitalMelt.Valid(packet,0),"five byte globe header");
+            Check(!OrbitalMelt.Valid(new byte[]{0,0,16,0,0,17},0) &&
+                !OrbitalMelt.Valid(new byte[]{1,0,16,0,0,17},0) &&
+                !OrbitalMelt.HasTree(new byte[]{0,0,17,1,0,17}) &&
+                !OrbitalMelt.Valid(new byte[]{0,0,0},0) && !OrbitalMelt.Valid(new byte[]{0,0,18},0) &&
+                !OrbitalMelt.Valid(bytes,-1) && !OrbitalMelt.Valid(bytes,bytes.Length),"bad globe records");
+
+            var texture=OrbitalMelt.Texture(bytes,out float yaw);
+            try
+            {
+                Check(texture.wrapModeU==TextureWrapMode.Repeat && texture.wrapModeV==TextureWrapMode.Clamp &&
+                    Mathf.Abs(Mathf.DeltaAngle(yaw,19.3515625f))<.01f,"tree in focus across longitude seam");
+            }
+            finally
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(texture);
+                else UnityEngine.Object.DestroyImmediate(texture);
+            }
+
+            var a=new Wire{LocalPeerId=1};
+            var b=new Wire{LocalPeerId=2,Other=a};
+            a.Other=b;
+            using var host=new ExpeditionLink(a,()=>1);
+            using var guest=new ExpeditionLink(b,()=>1);
+            host.Tick();
+            host.Restore(new WorldSave{Globe=bytes,Shift=1,Duration=30});
+            host.Arrive(); host.Tick();
+            guest.Arrive(); guest.Tick();
+            Check(bytes.AsSpan().SequenceEqual(guest.GlobeMap),"guest sees restored garden");
+            using var again=new ExpeditionLink(a.Reconnect(),()=>1);
+            host.Tick(); again.Arrive(); again.Tick();
+            Check(bytes.AsSpan().SequenceEqual(again.GlobeMap),"rejoin resends garden");
         }
 
         private static void CheckFullLobby()
@@ -431,7 +493,7 @@ namespace LittlePlanet.PlanetSystem
             Check(peer.syncedVisit==3,"empty fence delivered");
         }
 
-        private static void Fund(CrewResearch lab,int balance)
+        internal static void Fund(CrewResearch lab,int balance)
         {
             using var wallet=new MemoryStream(new byte[CrewResearch.Bytes(false)]);
             new BinaryWriter(wallet).Write(balance);
@@ -699,6 +761,66 @@ namespace LittlePlanet.PlanetSystem
                 File.Delete(path); File.Delete(path+".bak"); File.Delete(path+".tmp");
                 Directory.Delete(folder);
             }
+        }
+
+        private static void CheckFlightPlan()
+        {
+            double time=1;
+            var a=new Wire {LocalPeerId=1};
+            var b=new Wire {LocalPeerId=2,Other=a};
+            a.Other=b;
+            using var host=new ExpeditionLink(a,()=>time);
+            using var guest=new ExpeditionLink(b,()=>time);
+            host.Tick();
+            if (host.Sites.Count<3) return; // workshop layout without a full route
+            Fund(host.Lab,1200);
+            host.Arrive(); host.Tick(); guest.Arrive(); guest.Tick();
+            var screen=StationView.Terminal+StationView.TerminalAngle*Vector3.back;
+            Check(host.OpenSites==1 && !host.CanPurchase(Research.Transfer) &&
+                  host.PurchaseAt(Research.Navigation,screen) && host.OpenSites==2 &&
+                  !host.CanPurchase(Research.Transfer) && !host.SelectLanding(1),"one new zone per rank");
+            Check(host.PurchaseAt(Research.Navigation,screen) && host.PurchaseAt(Research.Transfer,screen),
+                "buy transfer after two routes");
+            Check(host.SetAboard(true,StationView.Hatch) && !host.SelectLanding(3) && !host.SelectLanding(-1) &&
+                  host.SelectLanding(1),"host plans unlocked destination aboard");
+            host.Tick();
+            Check(guest.SetAboard(true,StationView.Hatch) && !guest.SelectLanding(2) && guest.LandingIndex==1,
+                "same landing for guest");
+            guest.Tick();
+            Check(host.CanLaunch,"crew ready");
+            host.Go(Stage.Planet);
+            host.Arrive(); host.ConfirmLanding(); host.Tick(); guest.Arrive(); guest.ConfirmLanding();
+            guest.Tick(); host.Tick();
+            Check(guest.Running && !host.SelectLanding(0) && !host.PlotCourse(1) && !guest.PlotCourse(2) &&
+                  !host.PlotCourse(3) && host.PlotCourse(2) && !host.Transfer(1),"no solo departure in multiplayer");
+            host.Tick();
+            Check(guest.Course==2 && !guest.Transfer(2),"host announces route");
+            int packets=0;
+            host.Received+=(id,data)=>packets++;
+            guest.Send(new byte[]{1},false);
+            var old=b.LastPacket;
+            int wallet=host.Lab.Science;
+            time+=6;
+            var stats=host.Stats;
+            Check(host.Transfer(2) && host.Stats==stats && !host.Transfer(2) && !host.PlotCourse(0),"single hop");
+            host.Tick();
+            b.Send(old,false);
+            guest.Send(new byte[]{2},false);
+            Check(packets==2 && guest.Transferred && guest.LandingIndex==2 && guest.Course<0 &&
+                  guest.Shift==1 && guest.Remaining==24 && guest.Lab.Science==wallet,"relocation and stale poses");
+            host.Progress=new PlanetProgress(IceOcean.UnlockFraction,1.5f,48);
+            time+=24; host.Tick();
+            Check(guest.Target==Stage.End && guest.Lab.Science==wallet,"no second payout or idle income");
+            Check(guest.Progress.Melted==IceOcean.UnlockFraction && guest.Progress.HasWater==PlanetLayout.Active.HasWater &&
+                guest.Progress.BiomassKg==48 && guest.Progress.Atmosphere==1.5f,"final progress before late terrain data");
+            host.Go(Stage.Hub); host.Arrive(); host.Tick(); guest.Arrive();
+            Check(!host.Transferred && !guest.Transferred && guest.LandingIndex==2,"last route persists");
+            Check(host.SetAboard(true,StationView.Hatch) && guest.SetAboard(true,StationView.Hatch),"reboard");
+            guest.Tick(); host.Go(Stage.Planet);
+            host.Arrive(); host.ConfirmLanding(); host.Tick(); guest.Arrive(); guest.ConfirmLanding();
+            guest.Tick(); host.Tick();
+            time+=28;
+            Check(host.PlotCourse(0) && !host.Transfer(2),"no transfer during final seconds");
         }
 
         private static void CheckHubPurchases()

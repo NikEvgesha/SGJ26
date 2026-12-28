@@ -15,14 +15,38 @@ namespace LittlePlanet.PlanetSystem
     {
         internal readonly float Melted, Atmosphere, BiomassKg;
         internal bool HasWater => Melted>=IceOcean.UnlockFraction && PlanetLayout.Active.HasWater;
-        // Display-only estimate until the surface has its own climate simulation.
-        internal float TemperatureC => Mathf.Lerp(-60f,15f,Mathf.Sqrt(Melted));
+        internal readonly float Green, AutoIce, AutoGrowth;
+        internal readonly int AutoScience;
+        internal bool Complete => Melted>=1 && Green>=1;
+        internal float TemperatureC => Mathf.Lerp(-60f,15f,.6f*Mathf.Sqrt(Melted)+.4f*Mathf.Sqrt(Green));
+        internal const int Bytes=7*sizeof(float);
 
-        internal PlanetProgress(float melted,float atmosphere,float biomassKg)
+        internal PlanetProgress(float melted,float atmosphere,float biomassKg,float green=0,
+            float autoIce=0,float autoGrowth=0,int autoScience=0)
         {
             Melted=melted;
             Atmosphere=atmosphere;
             BiomassKg=biomassKg;
+            Green=green;
+            AutoIce=autoIce;
+            AutoGrowth=autoGrowth;
+            AutoScience=autoScience;
+        }
+
+        internal void Write(BinaryWriter w)
+        {
+            w.Write(Melted); w.Write(Atmosphere); w.Write(BiomassKg);
+            w.Write(Green); w.Write(AutoIce); w.Write(AutoGrowth); w.Write(AutoScience);
+        }
+
+        internal static bool Read(BinaryReader r,out PlanetProgress result,bool legacy=false)
+        {
+            float melt=r.ReadSingle(), air=r.ReadSingle(), mass=r.ReadSingle();
+            result=legacy ? new PlanetProgress(melt,air,mass) :
+                new PlanetProgress(melt,air,mass,r.ReadSingle(),r.ReadSingle(),r.ReadSingle(),r.ReadInt32());
+            return melt>=0 && melt<=1 && air>=0 && air<=100 && mass>=0 && mass<float.MaxValue &&
+                result.Green>=0 && result.Green<=1 && result.AutoIce>=0 && result.AutoIce<float.MaxValue &&
+                result.AutoGrowth>=0 && result.AutoGrowth<float.MaxValue && result.AutoScience>=0;
         }
     }
 
@@ -82,6 +106,17 @@ namespace LittlePlanet.PlanetSystem
         internal PlanetProgress Progress { get; set; }
         internal HubPurchase Purchases { get; private set; }
         internal bool Leader => LobbyId==0 || IsHost;
+        private LandingSites sites;
+        internal LandingSites Sites => sites??=LandingSites.For(PlanetLayout.Active);
+        internal int OpenSites => Lab.Level(Research.Poles)>0 ? Sites.Count : Math.Min(Sites.BaseCount,1+Lab.Level(Research.Navigation));
+        internal int LandingIndex => Lab.Destination<OpenSites ? Lab.Destination : 0;
+        // Zero: no course plotted. 1..6: destination pending. 255: boost spent this shift.
+        private byte course;
+        internal bool Transferred => course==byte.MaxValue;
+        internal int Course => Transferred ? -1 : course-1;
+        internal const float TransferSeconds=2;
+        internal bool CanPlot => Target==Stage.Planet && Running && !Transferred &&
+            Lab.Level(Research.Transfer)>0 && OpenSites>CrewResearch.TransferNavigation;
         internal int Shift { get; private set; }
         internal int Duration { get; set; }=30;
         internal float Remaining => Target!=Stage.Planet ? 0 :
@@ -155,6 +190,7 @@ namespace LittlePlanet.PlanetSystem
             ready.Clear();
             landed.Clear();
             localLanded=Running=false;
+            course=0;
             passengers.Clear();
             Aboard=false;
             returnVotes.Clear();
@@ -203,7 +239,39 @@ namespace LittlePlanet.PlanetSystem
             return true;
         }
 
+        internal bool SelectLanding(int site)
+        {
+            if (!Leader || !arrived || Target!=Stage.Hub || !Aboard || site<0 || site>=OpenSites) return false;
+            if (site==Lab.Destination) return true;
+            Lab.Destination=(byte)site;
+            nextStatus=0;
+            Purchased?.Invoke(); // checkpoint the common flight plan with the ship's research
+            return true;
+        }
+
+        internal bool PlotCourse(int site)
+        {
+            if (!Leader || !CanPlot || site< -1 || site>=OpenSites || site==LandingIndex) return false;
+            course=(byte)(site+1);
+            nextStatus=0;
+            return true;
+        }
+
+        internal bool Transfer(int gathered)
+        {
+            if (!Leader || !CanPlot || Course<0 || Course>=OpenSites || !arrived ||
+                gathered!=PlayerCount || Remaining<=TransferSeconds+1) return false;
+            PlayLog.Event($"transfer shift={Shift} from={LandingIndex} to={Course} crew={gathered}");
+            Lab.Destination=(byte)Course;
+            course=byte.MaxValue;
+            nextStatus=0;
+            return true;
+        }
+
         internal bool CanPurchase(Research item) =>
+            item<=Research.Poles && (item!=Research.Navigation || OpenSites<Sites.BaseCount) &&
+            (item!=Research.Transfer || Sites.BaseCount>CrewResearch.TransferNavigation) &&
+            (item<Research.ThermalFleet || ClimatePlan.Lock(this,item).Length==0) &&
             (Progress.HasWater || item is not (Research.Scanner or Research.ScanRadius)) && Lab.CanBuy(item,Progress.BiomassKg);
 
         internal bool PurchaseAt(Research item,Vector3 position)
@@ -239,6 +307,14 @@ namespace LittlePlanet.PlanetSystem
             return true;
         }
 
+        internal void ResolveShift(Planet surface,int players)
+        {
+            // Settle manual work first. Never pay a tool reward for drone work
+            // or include it a second time in the next shift's starting volume.
+            Lab.Settle(surface);
+            Progress=surface.Ice.Volume.AdvanceClimate(this,players);
+        }
+
         internal void Tick(Planet surface=null)
         {
             CheckLobby();
@@ -256,8 +332,11 @@ namespace LittlePlanet.PlanetSystem
             }
             if (Leader && Target==Stage.Planet && Running && Remaining<=0)
             {
-                if (surface!=null) Lab.Settle(surface);
-                Stats.Settle(Lab.BaseReward+Lab.BonusReward);
+                if (surface!=null)
+                {
+                    ResolveShift(surface,PlayerCount);
+                }
+                Stats.Settle(Lab.BaseReward+Lab.BonusReward,Lab);
                 Target=Stage.End;
                 Running=false;
                 nextStatus=0;
@@ -332,16 +411,11 @@ namespace LittlePlanet.PlanetSystem
                 w.Write(Duration);
                 w.Write((byte)(Target==Stage.Planet ? LandingCount : ReturnCount));
                 w.Write((byte)PlayerCount);
-                if (Target==Stage.Planet) w.Write(Running);
+                if (Target==Stage.Planet) { w.Write(Running); w.Write(course); }
                 if (Target==Stage.Hub) w.Write((byte)Purchases);
                 Lab.Write(w,Target==Stage.End);
                 if (Target is Stage.Planet or Stage.End) Stats.Write(w);
-                if (Target==Stage.Hub)
-                {
-                    w.Write(Progress.Melted);
-                    w.Write(Progress.Atmosphere);
-                    w.Write(Progress.BiomassKg);
-                }
+                if (Target!=Stage.Menu) Progress.Write(w);
                 foreach (ulong id in passengers) w.Write(id);
             }
             if (type==Board)
@@ -349,6 +423,9 @@ namespace LittlePlanet.PlanetSystem
                 w.Write(boardingPoint.x);
                 w.Write(boardingPoint.z);
             }
+            // Unreliable poses can trail a reliable relocation. Ice, progress and
+            // purchase messages remain visit-wide and must never be dropped here.
+            if (type==Data && Target==Stage.Planet) w.Write(Lab.Destination);
             if (content!=null) w.Write(content);
             return stream.ToArray();
         }
@@ -369,16 +446,20 @@ namespace LittlePlanet.PlanetSystem
                 int votes=r.ReadByte(),players=r.ReadByte();
                 int passengerBytes=packet.Length-20-CrewResearch.Bytes(stage==Stage.End);
                 bool running=false;
+                byte route=0;
                 if (stage==Stage.Planet)
                 {
-                    if (passengerBytes<1) return;
-                    passengerBytes--;
+                    if (passengerBytes<2) return;
+                    passengerBytes-=2;
                     running=r.ReadBoolean();
+                    route=r.ReadByte();
+                    if (route!=byte.MaxValue && route>LandingSites.MaxSites) return;
                 }
                 var purchases=HubPurchase.None;
+                if (stage!=Stage.Menu) passengerBytes-=PlanetProgress.Bytes;
                 if (stage==Stage.Hub)
                 {
-                    passengerBytes-=3*sizeof(float)+1;
+                    passengerBytes--;
                     if (passengerBytes<0) return;
                     purchases=(HubPurchase)r.ReadByte();
                     if ((purchases&~(HubPurchase.Upgrade|HubPurchase.Lance|HubPurchase.Scanner|
@@ -396,6 +477,8 @@ namespace LittlePlanet.PlanetSystem
                     passengerBytes<0 || passengerBytes%8!=0 || passengerBytes>players*8 ||
                     (stage!=Stage.Hub && passengerBytes!=0) || !(time>=0 && time<=duration)) return;
                 if (!Lab.Read(r,stage==Stage.End)) return;
+                if (route!=0 && (!running || Lab.Level(Research.Transfer)==0 ||
+                    route!=byte.MaxValue && (route>OpenSites || route==LandingIndex+1))) return;
                 ShiftStats stats=null;
                 if (rows>0)
                 {
@@ -403,13 +486,7 @@ namespace LittlePlanet.PlanetSystem
                     if (stats==null) return;
                 }
                 var progress=Progress;
-                if (stage==Stage.Hub)
-                {
-                    float melted=r.ReadSingle(), atmosphere=r.ReadSingle(), biomass=r.ReadSingle();
-                    if (!(melted>=0 && melted<=1 && atmosphere>=0 && atmosphere<=100 &&
-                          biomass>=0 && biomass<=float.MaxValue)) return;
-                    progress=new PlanetProgress(melted,atmosphere,biomass);
-                }
+                if (stage!=Stage.Menu && !PlanetProgress.Read(r,out progress)) return;
                 if (serial!=visit) Change(stage,serial);
                 else Target=stage;
                 if (stats!=null) Stats=stats;
@@ -420,6 +497,7 @@ namespace LittlePlanet.PlanetSystem
                 reportedVotes=votes;
                 reportedPlayers=players;
                 Running=running;
+                course=route;
                 passengers.Clear();
                 for (int i=0;i<passengerBytes;i+=8)
                 {
@@ -468,7 +546,10 @@ namespace LittlePlanet.PlanetSystem
                 if (type==Return && Target==Stage.End && returnVotes.Add(sender)) nextStatus=0;
             }
             else if (type==Data && ready.Contains(sender) && packet.Length>5)
-                Received?.Invoke(sender,r.ReadBytes(packet.Length-5));
+            {
+                if (Target==Stage.Planet && (packet.Length<7 || r.ReadByte()!=Lab.Destination)) return;
+                Received?.Invoke(sender,r.ReadBytes(packet.Length-(int)r.BaseStream.Position));
+            }
         }
 
         internal bool CanStreamIce(ulong peer) =>

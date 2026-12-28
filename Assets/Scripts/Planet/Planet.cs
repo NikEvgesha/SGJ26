@@ -86,7 +86,13 @@ namespace LittlePlanet.PlanetSystem
         internal PlanetIce Ice => _ice;
         private Dictionary<Vector3, float> _designedHeights;
         private Vector3 _designedLanding;
-        internal Vector3 Landing => _designedHeights != null ? _designedLanding : _iceOcean?.FirstBasin ?? Vector3.forward;
+        internal float HighWater => manageWater && _iceOcean != null && (_designedHeights == null || PlanetLayout.Active.HasWater)
+            ? _iceOcean.HighWater : 0f;
+        internal int LandingIndex { get; set; }
+        internal LandingSites Sites => _sites ??= LandingSites.For(PlanetLayout.Active);
+        private LandingSites _sites;
+        internal Vector3 Landing => _designedHeights == null ? _iceOcean?.FirstBasin ?? Vector3.forward :
+            LandingIndex == 0 ? _designedLanding : Sites.Normal(LandingIndex);
         internal int WorldSeed => reliefSeed;
         internal int MountainSeed => highlandMountainSeed;
         internal float IceWallDepth => iceThickness + (_iceOcean != null ? meltwaterRise : 0f);
@@ -226,6 +232,10 @@ namespace LittlePlanet.PlanetSystem
         private MeshRenderer _snowCapsMeshRenderer;
 
         private Mesh _renderMesh;
+        private SurfaceGarden _surfaceGarden;
+        internal void PaintBiome(int tile) => _surfaceGarden?.Restore(tile);
+        internal void FlushBiomes() => _surfaceGarden?.Flush();
+        internal void ClearBiomes() => _surfaceGarden?.Clear();
         private Mesh _collisionMesh;
         private Mesh _highlightMesh;
         private Mesh _waterContactMesh;
@@ -376,7 +386,11 @@ namespace LittlePlanet.PlanetSystem
 
         private void LateUpdate()
         {
-            if (OnSurface) return;
+            if (OnSurface)
+            {
+                _surfaceGarden?.Tick();
+                return;
+            }
             if (_ice != null && !MenuOpen && InputCompat.WasKeyPressedThisFrame(KeyCode.I))
             {
                 continuousIce = !continuousIce;
@@ -495,6 +509,7 @@ namespace LittlePlanet.PlanetSystem
                 descriptors = PlanetLayout.Grid();
                 _designedHeights = layout.BuildHeights(descriptors);
                 _designedLanding = descriptors[layout.Landing].Center.normalized;
+                _sites = LandingSites.For(layout, descriptors, _designedHeights);
             }
             else
             {
@@ -1039,6 +1054,7 @@ namespace LittlePlanet.PlanetSystem
         private void BuildMeshes(IReadOnlyList<TileTopologyBuilder.TileDescriptor> descriptors)
         {
             var vertices = new List<Vector3>(descriptors.Count * 7);
+            var surfaceStarts = OnSurface && Application.isPlaying ? new int[descriptors.Count + 1] : null;
             var uvs = new List<Vector2>(descriptors.Count * 7);
             var pentagonTriangles = new List<int>(descriptors.Count * 15);
             var hexagonTriangles = new List<int>(descriptors.Count * 18);
@@ -1059,6 +1075,7 @@ namespace LittlePlanet.PlanetSystem
 
                 var center = GetTileSurfacePoint(descriptor.Index, descriptor.Center.normalized, tileElevation, true);
                 var centerIndex = vertices.Count;
+                if (surfaceStarts != null) surfaceStarts[descriptor.Index] = centerIndex;
                 vertices.Add(center);
                 uvs.Add(CreateSphericalUv(center));
                 surfaceMaxRadius = Mathf.Max(surfaceMaxRadius, center.magnitude);
@@ -1159,6 +1176,8 @@ namespace LittlePlanet.PlanetSystem
                     _renderMesh.SetVertices(vertices);
                     _renderMesh.RecalculateNormals();
                     _renderMesh.RecalculateBounds();
+                    surfaceStarts[descriptors.Count] = vertices.Count;
+                    _surfaceGarden = new SurfaceGarden(this, _renderMesh, vertices, surfaceStarts, _hexagonMaterial);
                 }
 
                 var plants = OnSurface ? null : new PlanetGrowth(this, _renderMesh, colliderTriangles, equatorLatitude, mossShoreRange);
@@ -3044,6 +3063,8 @@ namespace LittlePlanet.PlanetSystem
             _pentagonMaterial = CreateRuntimeMaterial(source, "Planet_Pentagon", pentagonColor);
             _hexagonMaterial = CreateRuntimeMaterial(source, "Planet_Hexagon", hexagonColor);
             _highTileMaterial = CreateRuntimeMaterial(source, "Planet_HighTile", highTileColor);
+            if (OnSurface && Application.isPlaying)
+                _hexagonMaterial.shader = Resources.Load<Shader>("SurfaceBed");
             _clickTintMaterial = CreateClickTintMaterial();
             _waterContactMaterial = CreateRuntimeMaterial(source, "Planet_WaterContact", waterContactTileColor);
             _snowCapsMaterial = CreateRuntimeMaterial(source, "Planet_HighlandSnowCaps", highlandSnowCapColor);
@@ -3053,7 +3074,9 @@ namespace LittlePlanet.PlanetSystem
                 DestroyMaterial(ref source);
             }
 
-            _meshRenderer.sharedMaterials = new[] { _pentagonMaterial, _hexagonMaterial, _highTileMaterial };
+            _meshRenderer.sharedMaterials = OnSurface && Application.isPlaying
+                ? new[] { _hexagonMaterial, _hexagonMaterial, _hexagonMaterial }
+                : new[] { _pentagonMaterial, _hexagonMaterial, _highTileMaterial };
             _highlightMeshRenderer.sharedMaterials = new[] { _clickTintMaterial };
             _waterContactMeshRenderer.sharedMaterials = new[] { _waterContactMaterial };
             _snowCapsMeshRenderer.sharedMaterials = new[] { _snowCapsMaterial };
@@ -3109,6 +3132,8 @@ namespace LittlePlanet.PlanetSystem
 
         private void ClearGeneratedData()
         {
+            _surfaceGarden?.Dispose();
+            _surfaceGarden = null;
             CleanupLegacyTileChildren();
             HideTileInfo();
 

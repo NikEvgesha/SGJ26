@@ -20,6 +20,14 @@ namespace LittlePlanet.PlanetSystem
         };
 
         PlanetLayout map;
+        // A comparison always starts from the authored asset, including when
+        // switching between two previews. The game never sees the temporary map.
+        [System.NonSerialized] PlanetLayout comparisonSource;
+        bool Comparing => comparisonSource != null;
+        int pinned = -1, pendingRadius = -1;
+        bool oldIce, oldWater;
+        Vector2 oldScroll;
+        int shiftSeconds = 30;
         List<TileDescriptor> grid;
         Mesh preview;
         Material material;
@@ -67,9 +75,9 @@ namespace LittlePlanet.PlanetSystem
 
         void Initialize()
         {
-            if (!this || !isActiveAndEnabled || EditorApplication.isPlayingOrWillChangePlaymode) return;
-            map = PlanetLayout.Active;
-            grid = PlanetLayout.Grid();
+            if (!this || picker || !isActiveAndEnabled || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            map = Resources.Load<PlanetLayout>("PlanetLayout");
+            grid = PlanetLayout.Grid(map.MapRadius);
             previous = new float[grid.Count];
             first = new int[grid.Count];
             var indices = new List<int>();
@@ -115,6 +123,7 @@ namespace LittlePlanet.PlanetSystem
             ReadSurfaceSettings();
             Refresh();
             Undo.undoRedoPerformed += AfterUndo;
+            EditorApplication.playModeStateChanged += OnPlayMode;
             SceneView.duringSceneGui += Draw;
             if (Application.isBatchMode) return;
             framingView = EditorWindow.GetWindow<SceneView>();
@@ -131,6 +140,12 @@ namespace LittlePlanet.PlanetSystem
             {
                 foreach (var root in scene.GetRootGameObjects())
                 {
+                    var station = root.GetComponentInChildren<StationScene>(true);
+                    if (station)
+                    {
+                        using var data = new SerializedObject(station);
+                        shiftSeconds = data.FindProperty("shiftSeconds").intValue;
+                    }
                     var planet = root.GetComponentInChildren<Planet>();
                     if (planet && planet.OnSurface)
                     {
@@ -187,7 +202,11 @@ namespace LittlePlanet.PlanetSystem
             // its previous aspect ratio on the first frame after opening a tab.
             float width = Mathf.Max(1, view.position.width);
             float height = Mathf.Max(1, view.position.height-30);
-            float size = PlanetLayout.Radius * 1.14f * Mathf.Sqrt(width*width + height*height) / Mathf.Min(width,height);
+            // Use a single zoom across all trial radii so their size is visible.
+            float frame = map.MapRadius;
+            if (Comparing)
+                foreach (int metres in PlanetLayout.TrialRadii) frame = Mathf.Max(frame, metres);
+            float size = frame * 1.14f * Mathf.Sqrt(width*width + height*height) / Mathf.Min(width,height);
             if (width < 620 || height < 240) expanded = false;
             view.LookAt(Vector3.zero, Quaternion.LookRotation(-grid[map.Landing].Center, Vector3.up), size, true, true);
             view.Focus();
@@ -198,8 +217,12 @@ namespace LittlePlanet.PlanetSystem
             EditorApplication.delayCall -= Initialize;
             SceneView.duringSceneGui -= Draw;
             Undo.undoRedoPerformed -= AfterUndo;
+            EditorApplication.playModeStateChanged -= OnPlayMode;
             if (painting) Finish();
             if (editingWater) FinishWaterEdit();
+            if (Comparing) RestoreSource();
+            pendingRadius = -1;
+            showIce = false;
             if (framingView) framingView.showGrid = oldGrid;
             if (picker) DestroyImmediate(picker.gameObject);
             if (preview) DestroyImmediate(preview);
@@ -211,8 +234,62 @@ namespace LittlePlanet.PlanetSystem
 
         void AfterUndo()
         {
+            if (Comparing) return;
             Refresh();
             AssetDatabase.SaveAssetIfDirty(map);
+        }
+
+        void OnPlayMode(PlayModeStateChange state)
+        {
+            // Also applies to projects with domain and scene reload disabled.
+            if (state == PlayModeStateChange.ExitingEditMode && Comparing) SetComparisonRadius(0);
+        }
+
+        void RestoreSource()
+        {
+            var copy = map;
+            map = comparisonSource;
+            comparisonSource = null;
+            DestroyImmediate(copy);
+            pinned = -1;
+            showWater = oldWater;
+            scroll = oldScroll;
+        }
+
+        // Zero returns to editing. Terrain, water and the landing tile are
+        // read-only until then. No Undo records are created for the copy.
+        void SetComparisonRadius(int metres)
+        {
+            if (!picker || painting || editingWater) return;
+            if (metres == 0)
+            {
+                if (!Comparing) return;
+                RestoreSource();
+            }
+            else
+            {
+                if (EditorApplication.isPlayingOrWillChangePlaymode ||
+                    System.Array.IndexOf(PlanetLayout.TrialRadii, metres) < 0) return;
+                var source = Comparing ? comparisonSource : map;
+                var copy = source.CopyAtRadius(metres);
+                if (Comparing) DestroyImmediate(map);
+                else
+                {
+                    comparisonSource = source;
+                    oldWater = showWater;
+                    oldIce = showIce;
+                    oldScroll = scroll;
+                    scroll = Vector2.zero;
+                }
+                map = copy;
+            }
+            grid = PlanetLayout.Grid(map.MapRadius);
+            if (!Comparing && oldIce != showIce) SetIceVisible(oldIce);
+            else
+            {
+                ocean.enabled = !showIce && showWater;
+                Refresh();
+            }
         }
 
         void Refresh()
@@ -223,7 +300,7 @@ namespace LittlePlanet.PlanetSystem
             {
                 Vector3 n = p.normalized;
                 float height = heights[n];
-                positions[i] = n*(PlanetLayout.Datum+height);
+                positions[i] = n*(map.MapDatum+height);
                 if (showIce) positions[i] += positions[i].normalized * iceThickness;
                 uv[i++] = new Vector2(center, height);
             }
@@ -260,7 +337,7 @@ namespace LittlePlanet.PlanetSystem
         void UpdateWater()
         {
             waterMaterial.SetFloat("_WaterRadius", map.WaterRadius);
-            waterMaterial.SetFloat("_WaterHeight", map.WaterRadius-PlanetLayout.Datum);
+            waterMaterial.SetFloat("_WaterHeight", map.WaterRadius-map.MapDatum);
             wetCount = 0;
             foreach (var t in grid)
                 if (map.Wet(t.Index)) wetCount++;
@@ -269,6 +346,7 @@ namespace LittlePlanet.PlanetSystem
 
         void ChangeWaterRadius(float value)
         {
+            if (Comparing) return;
             if (!editingWater)
             {
                 Undo.RegisterCompleteObjectUndo(map, "Радиус воды");
@@ -282,7 +360,7 @@ namespace LittlePlanet.PlanetSystem
         void FinishWaterEdit()
         {
             editingWater = false;
-            AssetDatabase.SaveAssetIfDirty(map);
+            if (!Comparing) AssetDatabase.SaveAssetIfDirty(map);
         }
 
         bool CanLand(int index) => !map.Wet(index) &&
@@ -290,6 +368,7 @@ namespace LittlePlanet.PlanetSystem
 
         void BeginStroke()
         {
+            if (Comparing) return;
             Undo.IncrementCurrentGroup();
             stroke = Undo.GetCurrentGroup();
             Undo.RegisterCompleteObjectUndo(map, Names[(int)brush]);
@@ -299,7 +378,7 @@ namespace LittlePlanet.PlanetSystem
 
         void Stamp(int index)
         {
-            if (index == lastTile) return;
+            if (Comparing || index == lastTile) return;
             lastTile = index;
             if (brush == Brush.Landing)
             {
@@ -339,6 +418,7 @@ namespace LittlePlanet.PlanetSystem
 
         void Finish()
         {
+            if (Comparing) return;
             painting = false;
             Undo.CollapseUndoOperations(stroke);
             AssetDatabase.SaveAssetIfDirty(map);
@@ -350,7 +430,7 @@ namespace LittlePlanet.PlanetSystem
             var e = Event.current;
             int id = GUIUtility.GetControlID(FocusType.Passive);
             var panel = new Rect(48, 12, Mathf.Clamp(view.position.width-60, 170, 256),
-                expanded ? Mathf.Clamp(view.position.height-68, 84, 469) : 32);
+                expanded ? Mathf.Clamp(view.position.height-68, 84, 502) : 32);
             bool inside = panel.Contains(e.mousePosition);
             int target = -1;
             if (!inside && !e.alt && picker.Raycast(HandleUtility.GUIPointToWorldRay(e.mousePosition), out var hit, Mathf.Infinity))
@@ -369,7 +449,17 @@ namespace LittlePlanet.PlanetSystem
                     Handles.DrawLine(landing,landing+landing.normalized*size*2,3);
                     Handles.Label(landing, "   Высадка", EditorStyles.whiteBoldLabel);
                 }
-                if (target >= 0)
+                if (Comparing)
+                {
+                    if (pinned >= 0) DrawRuler(view, pinned);
+                    if (target >= 0 && target != pinned)
+                    {
+                        using var tint = new Handles.DrawingScope(Color.cyan);
+                        var point = positions[first[target]];
+                        Handles.DrawWireDisc(point, point.normalized, HandleUtility.GetHandleSize(point)*.09f, 2);
+                    }
+                }
+                else if (target >= 0)
                 {
                     Color color = brush == Brush.Landing && !CanLand(target) ? Color.red : Color.cyan;
                     using var tint = new Handles.DrawingScope(color);
@@ -385,9 +475,17 @@ namespace LittlePlanet.PlanetSystem
             }
             if (e.type == UnityEngine.EventType.MouseDown && e.button == 0 && target >= 0 && GUIUtility.hotControl == 0)
             {
-                GUIUtility.hotControl = id;
-                BeginStroke();
-                Stamp(target);
+                if (Comparing)
+                {
+                    pinned = target == pinned ? -1 : target;
+                    SceneView.RepaintAll();
+                }
+                else
+                {
+                    GUIUtility.hotControl = id;
+                    BeginStroke();
+                    Stamp(target);
+                }
                 e.Use();
             }
             if (painting && GUIUtility.hotControl == id)
@@ -410,21 +508,110 @@ namespace LittlePlanet.PlanetSystem
             Handles.EndGUI();
             if (editingWater && (GUIUtility.hotControl == 0 || e.rawType == UnityEngine.EventType.MouseUp))
                 FinishWaterEdit();
+            // Finish the current IMGUI layout before swapping tool controls.
+            if (pendingRadius >= 0)
+            {
+                bool before = Comparing;
+                SetComparisonRadius(pendingRadius);
+                pendingRadius = -1;
+                if (before != Comparing) FocusPlanet(view);
+            }
             if (inside && (e.isMouse || e.type == UnityEngine.EventType.ScrollWheel)) e.Use();
+        }
+
+        void DrawRuler(SceneView view, int target)
+        {
+            var start = grid[map.Landing].Center.normalized;
+            var end = grid[target].Center.normalized;
+            var axis = Vector3.Cross(start, end);
+            if (axis.sqrMagnitude < .000001f) axis = Vector3.Cross(start, Vector3.up);
+            float angle = Vector3.Angle(start, end);
+            int segments = Mathf.Max(1, Mathf.CeilToInt(angle/2));
+            float outer = map.MapDatum + PlanetLayout.MaxHeight + iceThickness + 1;
+            var prev = positions[first[map.Landing]];
+            using var tint = new Handles.DrawingScope(new Color(.2f, 1, .82f));
+            for (int i = 1; i <= segments; i++)
+            {
+                var direction = Quaternion.AngleAxis(angle*i/segments, axis.normalized)*start;
+                if (!picker.Raycast(new Ray(direction*outer, -direction), out var hit, outer)) continue;
+                if (Vector3.Dot(hit.point + prev, -view.camera.transform.forward) > 0)
+                    Handles.DrawLine(prev, hit.point, 3);
+                prev = hit.point;
+            }
+            if (Vector3.Dot(end, -view.camera.transform.forward) > 0)
+                Handles.DrawWireDisc(prev, end, HandleUtility.GetHandleSize(prev)*.11f, 3);
+        }
+
+        void DrawComparison(SceneView view, int target)
+        {
+            GUILayout.Label("РАДИУС КОПИИ, м", EditorStyles.boldLabel);
+            GUILayout.BeginHorizontal();
+            foreach (int metres in PlanetLayout.TrialRadii)
+            {
+                bool selected = metres == map.MapRadius;
+                if (GUILayout.Toggle(selected, metres.ToString(), EditorStyles.miniButton) && !selected)
+                    pendingRadius = metres;
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(5);
+            GUILayout.Label($"Высадка   {map.Landing}     ·     Вода   {map.WaterRadius:0.00} м");
+            GUILayout.Label($"Под водой центров    {wetCount} / {grid.Count}", EditorStyles.miniLabel);
+            GUILayout.BeginHorizontal();
+            using (new EditorGUI.DisabledScope(showIce))
+            {
+                bool visible = GUILayout.Toggle(showWater, "Вода");
+                if (visible != showWater)
+                {
+                    ocean.enabled = showWater = visible;
+                    SceneView.RepaintAll();
+                }
+            }
+            if (GUILayout.Button("К высадке")) FocusPlanet(view);
+            GUILayout.EndHorizontal();
+            GUILayout.Space(8);
+            float walk = SurfaceSession.WalkSpeed;
+            float sprint = walk * FpsInput.Speed(true, 0, 1);
+            GUILayout.Label($"ПЕРВАЯ СМЕНА   ·   {shiftSeconds} с", EditorStyles.boldLabel);
+            GUILayout.Label($"Шаг   {walk*shiftSeconds:0.#} м      Бег   {sprint*shiftSeconds:0.#} м");
+            int index = pinned >= 0 ? pinned : target;
+            if (index >= 0)
+            {
+                float angle = Vector3.Angle(grid[map.Landing].Center, grid[index].Center) * Mathf.Deg2Rad;
+                float distance = angle * (map.MapDatum + iceThickness);
+                GUILayout.Label($"До тайла {index}    ·    {distance:0.#} м", EditorStyles.boldLabel);
+                GUILayout.Label($"Шаг   {distance/walk:0.#} с      Бег   {distance/sprint:0.#} с");
+                float height = map.GroundRadius(index) - map.WaterRadius;
+                GUILayout.Label($"{(height < 0 ? "Глубина" : "Над водой")}   {Mathf.Abs(height):0.00} м");
+            }
+            EditorGUILayout.HelpBox("ЛКМ закрепляет тайл при смене радиуса. Повторный щелчок снимает метку. Время по дуге льда оценочное, без склонов, остановок и улучшений.", MessageType.Info);
+            GUILayout.Label("Только просмотр. Кисти и автосохранение отключены.", EditorStyles.wordWrappedMiniLabel);
         }
 
         void DrawPanel(SceneView view, Rect rect, int target)
         {
             EditorGUI.DrawRect(rect, EditorGUIUtility.isProSkin ? new Color(.15f,.16f,.18f,.98f) : new Color(.82f,.84f,.86f,.98f));
             GUILayout.BeginArea(rect, EditorStyles.helpBox);
-            if (GUILayout.Button(expanded ? "РЕЛЬЕФ ПЛАНЕТЫ     −" : Names[(int)brush]+"   ·   Кисти  +", EditorStyles.toolbarButton, GUILayout.Height(24)))
+            var title = Comparing ? $"КОПИЯ   ·   {map.MapRadius:0} м" : expanded ? "РЕЛЬЕФ ПЛАНЕТЫ" : Names[(int)brush]+"   ·   Кисти";
+            if (GUILayout.Button(title + (expanded ? "     −" : "     +"), EditorStyles.toolbarButton, GUILayout.Height(24)))
                 expanded = !expanded;
             if (expanded)
             {
+                using (new EditorGUI.DisabledScope(painting || editingWater))
+                {
+                    if (GUILayout.Button(Comparing ? "Вернуться к редактированию" : "Сравнить радиусы", GUILayout.Height(24)))
+                        pendingRadius = Comparing ? 0 : (int)PlanetLayout.DefaultRadius;
+                }
                 using (new EditorGUI.DisabledScope(iceThickness <= 0))
                     SetIceVisible(GUILayout.Toggle(showIce, $"Показать лёд   ·   {iceThickness:0.##} м", GUILayout.Height(24)));
                 scroll = GUILayout.BeginScrollView(scroll);
                 GUILayout.Space(6);
+                if (Comparing)
+                {
+                    DrawComparison(view, target);
+                    GUILayout.EndScrollView();
+                    GUILayout.EndArea();
+                    return;
+                }
                 brush = (Brush)GUILayout.SelectionGrid((int)brush, Names, 2, GUILayout.Height(78));
                 GUILayout.Label(Tips[(int)brush], EditorStyles.wordWrappedMiniLabel, GUILayout.Height(30));
                 float old = EditorGUIUtility.labelWidth;
@@ -447,12 +634,12 @@ namespace LittlePlanet.PlanetSystem
                 GUILayout.EndHorizontal();
                 EditorGUI.BeginChangeCheck();
                 float water = EditorGUILayout.Slider("Радиус, м", map.WaterRadius,
-                    PlanetLayout.Datum+PlanetLayout.MinHeight, PlanetLayout.Datum+PlanetLayout.MaxHeight);
+                    map.MapDatum+PlanetLayout.MinHeight, map.MapDatum+PlanetLayout.MaxHeight);
                 if (EditorGUI.EndChangeCheck()) ChangeWaterRadius(water);
                 EditorGUIUtility.labelWidth = old;
                 GUILayout.BeginHorizontal();
                 if (GUILayout.Button("−1 см")) ChangeWaterRadius(map.WaterRadius-.01f);
-                if (GUILayout.Button("Нулевой уровень")) ChangeWaterRadius(PlanetLayout.Datum);
+                if (GUILayout.Button("Нулевой уровень")) ChangeWaterRadius(map.MapDatum);
                 if (GUILayout.Button("+1 см")) ChangeWaterRadius(map.WaterRadius+.01f);
                 GUILayout.EndHorizontal();
                 string info = $"Под водой центров тайлов    {wetCount} / {grid.Count}";
@@ -480,7 +667,7 @@ namespace LittlePlanet.PlanetSystem
                 GUILayout.Label("ЛКМ — кисть  ·  Alt + ЛКМ — вращение\nКолесо — масштаб  ·  СКМ — сдвиг\nCtrl + Z / Ctrl + Y — отмена и повтор", EditorStyles.miniLabel);
                 EditorGUILayout.HelpBox(showIce
                     ? "Лёд в начале смены. Кисти меняют рельеф под ним. Сними флажок, чтобы увидеть воду."
-                    : "Автосохранение. Показан уровень воды при открытии после таяния 0,25 % льда.", MessageType.Info);
+                    : $"Автосохранение. Показан уровень воды при открытии после таяния {IceOcean.UnlockPercent} % льда.", MessageType.Info);
                 GUILayout.EndScrollView();
             }
             GUILayout.EndArea();

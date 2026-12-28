@@ -52,7 +52,7 @@ namespace LittlePlanet.UI
             }
 
             ResolveReferences();
-            if (planet == null)
+            if (planet == null || planet.OnSurface)
             {
                 return;
             }

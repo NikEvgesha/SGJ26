@@ -51,16 +51,16 @@ namespace LittlePlanet.PlanetSystem
         internal int ExpectedScience(CrewResearch lab)
         {
             var (ice,grown)=Totals();
-            int basic=CrewResearch.ResearchYield((float)ice,(float)grown);
-            return basic+lab.Bonus(basic);
+            return lab.ExpectedScience((float)ice,(float)grown);
         }
 
-        internal void Settle(int reward)
+        internal void Settle(int reward,CrewResearch lab=null)
         {
-            // Each player's share of the ice payout and of the harvest payout.
+            // Rate upgrades affect the relative value of both jobs. Ship income
+            // and the team bonus follow those weights, including for departed crew.
             var (ice,grown)=Totals();
-            double perMetre=ice>0 ? CrewResearch.IceScience((float)ice)/ice : 0;
-            double perKg=grown>0 ? CrewResearch.GrowthScience((float)grown)/grown : 0;
+            double perMetre=ice>0 ? (lab?.IceReward((float)ice) ?? CrewResearch.IceScience((float)ice))/ice : 0;
+            double perKg=grown>0 ? (lab?.GreenReward((float)grown) ?? CrewResearch.GrowthScience((float)grown))/grown : 0;
             foreach (var row in Rows) row.Points=row.Ice*perMetre+row.Grown*perKg;
             Rows.Sort((a,b)=>b.Points.CompareTo(a.Points));
             double total=0;

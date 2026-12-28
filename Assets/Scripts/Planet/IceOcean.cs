@@ -10,7 +10,11 @@ namespace LittlePlanet.PlanetSystem
     // directions as the seabed, so even a small hole can expose a real shoreline.
     internal sealed class IceOcean : IDisposable
     {
-        internal const float UnlockFraction = .0025f;
+        // Global fraction of the initial ice volume, shared by every crew size.
+        // Keep this independent of who joins the lobby or leaves mid-shift.
+        internal const float UnlockFraction = .0018f;
+        internal static readonly string UnlockPercent =
+            (UnlockFraction*100).ToString("0.####",System.Globalization.CultureInfo.InvariantCulture).Replace('.',',');
         private readonly Transform water;
         private readonly MeshFilter filter;
         private readonly MeshRenderer renderer;

@@ -117,6 +117,7 @@ namespace LittlePlanet.PlanetSystem
         private uint sequence, lastCrew;
         private readonly Dictionary<ulong,uint> lastInput = new();
         internal bool Ready => link.Leader || syncedVisit==link.Visit;
+        internal bool Relocating { get; private set; }
         internal event Action<Vector3> Land;
 
         internal SurfaceNetwork(Planet planet, ExpeditionLink link)
@@ -130,7 +131,14 @@ namespace LittlePlanet.PlanetSystem
             source=planet.Ice.Volume;
             view=planet.GetComponent<SurfaceSession>()?.View;
             if (link.IsHost && link.LobbyId!=0) source.Carved+=cuts.Add;
+            source.ClimateChanged+=SendClimate;
             CheckRoom();
+        }
+
+        private void SendClimate()
+        {
+            int[] snapshot={IceVolume.ClimateRecord};
+            foreach(var peer in peers.Values) peer.Include(snapshot);
         }
 
         public void Dispose()
@@ -139,6 +147,7 @@ namespace LittlePlanet.PlanetSystem
             link.IceReceived-=ReceiveIce;
             link.PeerClosed-=DropPeer;
             source.Carved-=cuts.Add;
+            source.ClimateChanged-=SendClimate;
             poseWriter.Dispose();
         }
 
@@ -165,7 +174,10 @@ namespace LittlePlanet.PlanetSystem
 
         internal void ResetPlayers()
         {
-            landing=planet.Landing;
+            // Repeat visits receive a Snow fence without a spawn header. The
+            // previous shift's scene can still be visible when the plan arrives.
+            landing=link.Target==Stage.Planet ? planet.Sites.Normal(link.LandingIndex) : planet.Landing;
+            Relocating=false;
             heatTime=0;
             sentFire=false;
             nextSend=0;
@@ -176,6 +188,17 @@ namespace LittlePlanet.PlanetSystem
             Others.Clear();
             lastInput.Clear();
             sequence=lastCrew=0;
+        }
+
+        internal void Relocate()
+        {
+            landing=planet.Landing;
+            Relocating=!link.Leader;
+            // A new origin for movement validation, not a new ice snapshot or shift.
+            // ExpeditionLink filters delayed pose packets from the old site.
+            Others.Clear();
+            nextSend=0;
+            heatTime=0;
         }
 
         internal void Step(SurfacePose local, float dt)
@@ -528,6 +551,7 @@ namespace LittlePlanet.PlanetSystem
                         planet.LoadSurface(seed,mountains);
                         volume=planet.Ice.Volume;
                         volume.ResetIrrigation();
+                        volume.OpenLatitudes(link.Lab.Level(Research.Poles)>0);
                         hasSnapshot=true;
                     }
                     if (!hasSnapshot || kind is not (Kind.Snapshot or Kind.Snow)) continue;
@@ -564,8 +588,15 @@ namespace LittlePlanet.PlanetSystem
             }
             if (applied) planet.SetEquatorMelt(volume.MeltFraction);
             if (!Ready || hub) eye=landing*(planet.Radius+2f);
-            if (volume.FlushNearby(eye,hub ? null : view,start+(hub ? .002 : .004)) &&
-                !Ready && completedVisit==link.Visit)
+            if (!volume.FlushNearby(eye,hub ? null : view,start+(hub ? .002 : .004))) return;
+            if (Relocating)
+            {
+                // The new site may contain previously distant cuts. Resample the
+                // boots, landing legs and shadow on their rebuilt colliders.
+                Relocating=false;
+                if (!hub) Land?.Invoke(landing);
+            }
+            else if (!Ready && completedVisit==link.Visit)
             {
                 syncedVisit=link.Visit;
                 PlayLog.Event($"ice sync ready visit={link.Visit} stage={link.Target}");

@@ -62,6 +62,7 @@ namespace LittlePlanet.PlanetSystem
             closingTerminal=true;
             PlayLog.Event("terminal closed");
             ReleaseBench();
+            ReleaseClimateView();
             offers=null;
             terminalSign.gameObject.SetActive(true);
             if (backdrop!=null) Destroy(backdrop.gameObject);
@@ -94,11 +95,14 @@ namespace LittlePlanet.PlanetSystem
             if (page==null) MakeShop();
             page.localScale=Vector3.one*scale;
             if (lastRevision!=link.Lab.Revision) UpdateBalance();
+            if (input && keys.tabKey.wasPressedThisFrame)
+                SelectTab((shopTab+(keys.shiftKey.isPressed ? 3 : 1))%4);
             if (shopTab==0)
             {
                 if (input) BenchInput(keys);
                 RevealTool();
             }
+            else if (shopTab==3) ClimateUpdate(input ? keys : null);
         }
 
         private void MakeShop()
@@ -111,18 +115,21 @@ namespace LittlePlanet.PlanetSystem
             page=Box(canvas,"Улучшения",0,0,ShopWidth,ShopHeight);
             PanelFill(page,new Color(.027f,.07f,.109f),true);
             Symbol(page,Shape.Cog,-676,357,48,48,Gold);
-            Caption(page,"МАСТЕРСКАЯ",-481,357,306,29,Color.white,TextAlignmentOptions.Left).characterSpacing=4;
-            shopScience=Caption(page,"",544,357,296,26,Gold,TextAlignmentOptions.Right);
+            Caption(page,"МАСТЕРСКАЯ",-509,357,250,29,Color.white,TextAlignmentOptions.Left).characterSpacing=4;
+            shopScience=Caption(page,"",556,357,272,26,Gold,TextAlignmentOptions.Right);
+            shopScience.enableAutoSizing=true;
+            shopScience.fontSizeMin=19;
+            shopScience.fontSizeMax=26;
             Paint(Box(page,"Divider",0,306,1400,1),Line);
             Paint(Box(page,"Divider",0,-330,1400,1),Line);
-            Caption(page,"Покупки общие для экипажа. На вылет каждый берёт свой инструмент.",
-                -151,-369,1096,18,Ice,TextAlignmentOptions.Left);
             Choice("Выйти    Esc",598,-369,206,CloseTerminal,false,page);
             UpdateBalance();
         }
 
         private void SelectTab(int index)
         {
+            if (shopTab==index) return;
+            if (shopTab==3) ReleaseClimateView();
             shopTab=index;
             ShowOffers();
         }
@@ -137,9 +144,20 @@ namespace LittlePlanet.PlanetSystem
             offers=Box(page,"Offers",0,0,ShopWidth,ShopHeight);
             offers.gameObject.SetActive(false);
             shopScience.text="Наука    "+link.Lab.Science;
-            ShopButton("Инструменты",-113,357,256,54,()=>SelectTab(0),shopTab==0);
-            ShopButton("Экипаж",120,357,188,54,()=>SelectTab(2),shopTab==2);
-            if (shopTab==2) CrewOffers();
+            ShopButton("Инструменты",-245,357,232,54,()=>SelectTab(0),shopTab==0);
+            ShopButton("Корабль",-34,357,166,54,()=>SelectTab(1),shopTab==1);
+            ShopButton("Экипаж",144,357,166,54,()=>SelectTab(2),shopTab==2);
+            ShopButton("Климат",319,357,160,54,()=>SelectTab(3),shopTab==3);
+            string help=shopTab switch
+            {
+                3=>"A / D   Обзор зон        W / S   Выбор улучшения        Enter   Купить",
+                1=>"Цены указаны в науке. Улучшения корабля действуют для всего экипажа.",
+                _=>"Покупки общие для экипажа. На вылет каждый берёт свой инструмент."
+            };
+            LabelOffer("Tab   Вкладки        "+help,-126,-369,1146,18,Ice);
+            if (shopTab==3) ClimateOffers();
+            else if (shopTab==2) CrewOffers();
+            else if (shopTab==1) ShipOffers();
             else ToolBench();
             offers.gameObject.SetActive(true);
         }
@@ -151,7 +169,7 @@ namespace LittlePlanet.PlanetSystem
             LabelOffer("Продлите смену или увеличьте награду для всего экипажа.",-168,181,830,20,Ice);
             Offer(Research.Duration,"Длительность смены",0,95,1160);
             Offer(Research.Sprint,"Скорость бега",0,-4,1160);
-            Offer(Research.Bonus,"Бонус к награде",0,-103,1160);
+            Offer(Research.Bonus,"Бонус за лёд и озеленение",0,-103,1160);
             if (!water)
             {
                 Paint(Box(offers,"Rule",0,-166,1160,1),Line);

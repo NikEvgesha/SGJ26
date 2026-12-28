@@ -16,6 +16,7 @@ Shader "LittlePlanet/CondensateGrowth"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Biome.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _SeaLevel;
             CBUFFER_END
@@ -47,13 +48,15 @@ Shader "LittlePlanet/CondensateGrowth"
                 // Submerged roots disappear with the rising ocean but never
                 // free up a second science reward.
                 clip(i.leaf.w-_SeaLevel-.0001);
-                float3 up = TransformObjectToWorldNormal(normalize(i.local));
+                float3 axis=normalize(i.local);
+                half4 region=RegionWeights(axis);
+                float3 up = TransformObjectToWorldNormal(axis);
                 float light = .73 + .38*saturate(dot(up,GetMainLight().direction));
                 float level = i.leaf.x;
                 if (i.leaf.y > .5)
                 {
                     float tip = saturate(i.leaf.y-1);
-                    half3 fresh = lerp(half3(.08,.53,.27),half3(.55,.78,.10),i.leaf.z);
+                    half3 fresh = lerp(BedTint(region,axis.y)*1.7,LeafTint(region,axis.y),.31+.69*i.leaf.z);
                     half3 blade = lerp(half3(.009,.12,.071),fresh,smoothstep(0,.92,tip));
                     blade += half3(.24,.18,.05)*pow(tip,6);
                     return half4(blade*light,1);
@@ -64,7 +67,7 @@ Shader "LittlePlanet/CondensateGrowth"
                 float fleck = Mottle(floor(p*27))-.5;
                 clip(level-(.075+.028*macro+.056*fleck+.03*detail));
                 float hue = saturate(.45+.23*macro+.28*detail+.46*fleck);
-                half3 moss = lerp(half3(.008,.075,.049),half3(.07,.36,.098),hue);
+                half3 moss = BedTint(region,axis.y)*lerp(.28,1.44,hue);
                 moss += half3(.10,.15,.022)*smoothstep(.69,.91,hue);
                 half3 cover = lerp(half3(.013,.046,.039),moss,smoothstep(.06,.42,level));
                 cover *= 1+.19*smoothstep(.42,1,level);

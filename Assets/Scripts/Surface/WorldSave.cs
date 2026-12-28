@@ -7,19 +7,45 @@ namespace LittlePlanet.PlanetSystem
     // One local checkpoint per authored layout. Never apply old block IDs to edited terrain.
     internal sealed class WorldSave
     {
-        const int Version=2;
+        const int Version=5; // v5 adds climate, drones and two polar destinations.
+        // Development previews never read or overwrite a player slot.
+        internal const int FlightBudget=1200;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        static bool Flag(string name) => Array.IndexOf(Environment.GetCommandLineArgs(),name)>=0;
+        internal static readonly bool FlightPreview=Flag("-flight-preview");
+        internal static readonly bool TreePreview=!FlightPreview && Flag("-tree-preview");
+        internal static readonly bool GardenPreview=!FlightPreview && !TreePreview && Flag("-garden-preview");
+        internal static readonly bool ClimatePreview=GardenPreview || !FlightPreview && !TreePreview && Flag("-climate-preview");
+#else
+        internal static bool FlightPreview => false;
+        internal static bool TreePreview => false;
+        internal static bool ClimatePreview => false;
+        internal static bool GardenPreview => false;
+#endif
+        internal static bool Preview => TreePreview || FlightPreview || ClimatePreview;
+        internal static WorldSave ReadPreview(int duration)
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (FlightPreview) return new WorldSave(CrewResearch.ForPreview(FlightBudget)){Duration=duration};
+            if (TreePreview) return Read(Path.Combine(Application.dataPath,"..","FirstTree.world"));
+            if (ClimatePreview) return Read(Path.Combine(Application.dataPath,"..",GardenPreview ? "Garden.world" : "Climate.world"));
+#endif
+            return null;
+        }
         internal static string Folder=Path.Combine(Application.persistentDataPath,"Worlds");
         static string Slot => Path.Combine(Folder,PlanetLayout.Active.Revision+".world");
-        internal static bool Exists => File.Exists(Slot) || File.Exists(Slot+".bak");
+        internal static bool Exists => !Preview && (File.Exists(Slot) || File.Exists(Slot+".bak"));
 
         internal int Shift, Duration;
         internal PlanetProgress Progress;
-        internal readonly CrewResearch Lab=new();
+        internal readonly CrewResearch Lab;
         internal byte[] Ice, Globe;
+
+        internal WorldSave(CrewResearch lab=null) => Lab=lab ?? new CrewResearch();
 
         internal static void Store(ExpeditionLink link,byte[] ice)
         {
-            if (!link.Leader || link.Target is not (Stage.Hub or Stage.End)) return;
+            if (Preview || !link.Leader || link.Target is not (Stage.Hub or Stage.End)) return;
             Directory.CreateDirectory(Folder);
             string file=Slot, temp=file+".tmp";
             using (var stream=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
@@ -29,9 +55,7 @@ namespace LittlePlanet.PlanetSystem
                 w.Write(PlanetLayout.Active.Revision);
                 w.Write(link.Shift);
                 w.Write(link.Duration);
-                w.Write(link.Progress.Melted);
-                w.Write(link.Progress.Atmosphere);
-                w.Write(link.Progress.BiomassKg);
+                link.Progress.Write(w);
                 link.Lab.Write(w,false);
                 WriteBytes(w,link.GlobeMap);
                 WriteBytes(w,ice);
@@ -65,8 +89,9 @@ namespace LittlePlanet.PlanetSystem
 
         internal static WorldSave Load(out bool recovered)
         {
-            string path=Slot;
             recovered=false;
+            if (Preview) return null;
+            string path=Slot;
             var saved=Read(path);
             if (saved!=null) return saved;
             saved=Read(path+".bak");
@@ -81,15 +106,13 @@ namespace LittlePlanet.PlanetSystem
             {
                 using var r=new BinaryReader(File.OpenRead(path));
                 int version=r.ReadInt32();
-                if (version is not (1 or Version) || r.ReadString()!=PlanetLayout.Active.Revision)
+                if (version<1 || version>Version || r.ReadString()!=PlanetLayout.Active.Revision)
                     throw new InvalidDataException();
                 var save=new WorldSave { Shift=r.ReadInt32(), Duration=r.ReadInt32() };
-                float melted=r.ReadSingle(), atmosphere=r.ReadSingle(), biomass=r.ReadSingle();
                 if (save.Shift<0 || save.Shift==int.MaxValue || save.Duration<1 || save.Duration>86400 ||
-                    !(melted>=0 && melted<=1 && atmosphere>=0 && atmosphere<=100 &&
-                    biomass>=0 && biomass<=float.MaxValue) || !save.Lab.Read(r,false,version==1))
+                    !PlanetProgress.Read(r,out save.Progress,version<5) ||
+                    !save.Lab.Read(r,false,legacy:version==1,preShip:version<4,preClimate:version<5))
                     throw new InvalidDataException();
-                save.Progress=new PlanetProgress(melted,atmosphere,biomass);
                 save.Globe=ReadBytes(r,192*1024);
                 save.Ice=ReadBytes(r,512*1024*1024);
                 if ((save.Globe!=null && !OrbitalMelt.Valid(save.Globe,0)) ||

@@ -205,8 +205,13 @@ Shader "LittlePlanet/Habitat" {
        }
        if(abs(p.y-2.052)<.01 && p.x< -9 && p.z>7.8 && p.z<9.55) {
          float2 q=float2((frac((p.x+12.85)/2.75+.5)-.5)*2.75,p.z-8.69);
-         ao*=1-.84*shadow(q-float2(0,.133),float2(.301,.206));
-         ao*=1-.69*shadow(abs(q)-float2(.472,.034),float2(.136,.119));
+         // Match Galley's three settings: two cups and fruit, one cup, fruit only.
+         if (abs(p.x+12.85)>1.375)
+           ao*=1-.84*shadow(q-float2(0,.133),float2(.301,.206));
+         if (p.x< -11.475) {
+           float cupX=p.x< -14.225 ? abs(q.x) : q.x;
+           ao*=1-.69*shadow(float2(cupX,q.y)-float2(.472,-.035),float2(.136,.119));
+         }
        }
        if(abs(p.y-.19)<.014 && p.x>8.75)
          ao*=1-.78*shadow(p.xz-float2(10.15,2.31),float2(.375,.331));

@@ -38,7 +38,7 @@ namespace LittlePlanet.PlanetSystem
             return true;
         }
 
-        internal bool Saturated(Vector3 contact) => Volume.Saturated(contact);
+        internal bool Saturated(Vector3 contact) => Volume.Saturated(contact,out _);
 
         internal float Irrigate(Vector3 hit,float dt,HashSet<int> watered,HeatTool tool) =>
             Volume.Irrigate(hit,dt,watered,tool);
@@ -87,9 +87,13 @@ namespace LittlePlanet.PlanetSystem
             return n/Vector3.Dot(n,q.a.axis);
         }
 
-        internal bool Saturated(Vector3 contact)
+        private short[] GroundField(int id) => Clear(id) ? openGround :
+            edits.TryGetValue(id,out var part) ? part.field : null;
+
+        internal bool Saturated(Vector3 contact,out bool lowland)
         {
-            if (gardens.Count==0) return false;
+            lowland=false;
+            if (gardens.Count==0 && highWater<=0 && cleared==0) return false;
             float best=.45f*.45f;
             bool full=false;
             for (int tile=0;tile<bounds.Length;tile++)
@@ -98,16 +102,20 @@ namespace LittlePlanet.PlanetSystem
                 for (int id=offsets[tile];id<offsets[tile+1];id++)
                 {
                     ref var q=ref blocks[id];
-                    if (q.bounds.SqrDistance(contact)>best || !edits.TryGetValue(id,out var part)) continue;
+                    if (q.bounds.SqrDistance(contact)>best) continue;
+                    var field=GroundField(id);
+                    if (field==null) continue;
                     gardens.TryGetValue(id,out var plot);
                     for (int y=0;y<Cells;y++)
                     for (int x=0;x<Cells;x++)
                     {
-                        if (!Exposed(part.field,x,y)) continue;
-                        float distance=(Centre(q,x,y)-contact).sqrMagnitude;
+                        if (!Exposed(field,x,y)) continue;
+                        var point=Centre(q,x,y);
+                        float distance=(point-contact).sqrMagnitude;
                         if (distance>=best) continue;
                         best=distance;
-                        full=plot!=null && plot.cover[y*Cells+x]==ushort.MaxValue;
+                        lowland=highWater>0 && Vector3.Dot(point,SeaNormal(q))<=highWater;
+                        full=Planted(id) || plot!=null && plot.cover[y*Cells+x]==ushort.MaxValue;
                     }
                 }
             }
@@ -116,38 +124,52 @@ namespace LittlePlanet.PlanetSystem
 
         internal float Irrigate(Vector3 hit,float dt,HashSet<int> watered,HeatTool tool)
         {
-            if (!(dt>0 && tool.Power>0 && tool.Radius>0) || Mathf.Abs(hit.normalized.y)>latitude) return 0;
+            if (!(dt>0 && tool.Power>0 && tool.Radius>0) || !OpenWorld && Mathf.Abs(hit.normalized.y)>latitude) return 0;
             float radius2=tool.Radius*tool.Radius;
             float dose=ushort.MaxValue*Mathf.Min(1,dt*tool.Power/FullGrowthSeconds);
             float sea=planet.CurrentWaterRadius;
             var tr=planet.transform;
             var origin=tr.TransformPoint(hit+hit.normalized*.08f);
             double grown=0;
+            int candidate=-1,cell=0;
+            float nearest=radius2*.42f;
             for (int tile=0;tile<bounds.Length;tile++)
             {
                 if (bounds[tile].SqrDistance(hit)>radius2) continue;
                 for (int id=offsets[tile];id<offsets[tile+1];id++)
                 {
                     ref var q=ref blocks[id];
-                    if (q.bounds.SqrDistance(hit)>radius2 || !edits.TryGetValue(id,out var part)) continue;
+                    if (q.bounds.SqrDistance(hit)>radius2) continue;
+                    var field=GroundField(id);
+                    if (field==null) continue;
                     gardens.TryGetValue(id,out var plot);
-                    Vector3 normal=sea>0 ? SeaNormal(q) : default;
+                    Vector3 normal=sea>0 || (seedBlock<0 && highWater>0) ? SeaNormal(q) : default;
                     int gained=0;
                     for (int y=0;y<Cells;y++)
                     for (int x=0;x<Cells;x++)
                     {
                         int index=y*Cells+x;
-                        int old=plot==null ? 0 : plot.cover[index];
-                        if (old==ushort.MaxValue || !Exposed(part.field,x,y)) continue;
+                        int old=Planted(id) ? ushort.MaxValue : plot==null ? 0 : plot.cover[index];
+                        if ((old==ushort.MaxValue && seedBlock>=0) || !Exposed(field,x,y)) continue;
                         var centre=Centre(q,x,y);
                         float d2=(centre-hit).sqrMagnitude;
-                        if (d2>=radius2 || Mathf.Abs(centre.normalized.y)>latitude ||
+                        if (d2>=radius2 || !OpenWorld && Mathf.Abs(centre.normalized.y)>latitude ||
                             (sea>0 && Vector3.Dot(centre,normal)<=sea)) continue;
                         // Splash cannot jump a standing wall or penetrate a thin partition.
                         var target=tr.TransformPoint(centre+centre.normalized*.08f);
                         if (Physics.Linecast(origin,target,Mask,QueryTriggerInteraction.Ignore)) continue;
                         float falloff=1-.5f*Mathf.SmoothStep(0,1,(d2/radius2-.42f)/.58f);
                         int amount=Math.Min(ushort.MaxValue-old,Mathf.RoundToInt(dose*falloff));
+                        // Aim can be just beneath the lip of a crater. Pick the closest
+                        // clear cell in the strong part of the spray, even on legacy turf.
+                        if (seedBlock<0 && d2<nearest && old+amount>=SproutThreshold*ushort.MaxValue &&
+                            (highWater<=0 || Vector3.Dot(centre,normal)>highWater) &&
+                            OpenSky(field,index) && RoomForCrown(centre))
+                        {
+                            candidate=id;
+                            cell=index;
+                            nearest=d2;
+                        }
                         if (amount<=0) continue;
                         if (plot==null) gardens[id]=plot=new Plot();
                         plot.cover[index]=(ushort)(old+amount);
@@ -160,6 +182,7 @@ namespace LittlePlanet.PlanetSystem
                 }
             }
             if (grown>0) AddBiomass(grown);
+            WaterTree(hit,dt,tool,watered,candidate,cell);
             return (float)grown;
         }
 
@@ -234,11 +257,13 @@ namespace LittlePlanet.PlanetSystem
             DisposeSoil();
             planet.BiomassKg=0;
             kilograms=0;
+            automaticMass=0;
             weighing=false;
         }
 
         private void DisposeSoil()
         {
+            ResetTree();
             foreach (var plot in gardens.Values)
             {
                 if (plot.root!=null) { plot.root.SetActive(false); Object.Destroy(plot.root); }

@@ -16,6 +16,7 @@ namespace LittlePlanet.UI
         private int coveredLayers;
         private CameraClearFlags coveredClear;
         private float takeoff,reveal;
+        private bool transferring;
         private int flightReady,flightCrew;
         internal bool InFlight => flight!=null && flight.gameObject.activeSelf;
         internal bool LandingAllowed => !InFlight || Time.unscaledTime-takeoff>=FlightDuration;
@@ -51,6 +52,7 @@ namespace LittlePlanet.UI
 
         internal void ShowFlight(bool toHub,bool flown=false)
         {
+            transferring=false;
             if (flight==null) CreateFlight();
             flight.gameObject.SetActive(true);
             takeoff=Time.unscaledTime-(flown ? FlightDuration : 0);
@@ -62,10 +64,20 @@ namespace LittlePlanet.UI
             Cursor.visible=false;
         }
 
+        internal void ShowTransfer(string from,string to)
+        {
+            ShowFlight(false);
+            transferring=true;
+            MakeScannerHud();
+            flightTitle.text="ПЕРЕЛЁТ   ·   "+to.ToUpperInvariant();
+            flightStatus.text=from+"    /    "+to+"     ·     Время смены идёт";
+        }
+
         internal void TickFlight(ExpeditionLink link,bool prepared)
         {
             bool toHub=link.Target==Stage.Hub;
-            if (link.Target==Stage.End || (toHub ? LandingAllowed : link.Running && prepared))
+            if (link.Target==Stage.End || (transferring ? toHub || prepared && Time.unscaledTime-takeoff>=ExpeditionLink.TransferSeconds :
+                toHub ? LandingAllowed : link.Running && prepared))
             {
                 CloseFlight();
                 return;
@@ -97,10 +109,10 @@ namespace LittlePlanet.UI
             flightSky.SetVector("_Hull",new Vector4(x,y,Mathf.Sin(bank),Mathf.Cos(bank)));
             flightSky.SetVector("_Flight",new Vector4(t,aspect,climb,Mathf.SmoothStep(.25f,1,t/.23f)));
 
-            float u=Mathf.Repeat(t/1.8f,1);
+            float u=transferring ? Mathf.Clamp01(t/ExpeditionLink.TransferSeconds) : Mathf.Repeat(t/1.8f,1);
             flightSpark.anchoredPosition=new Vector2(Mathf.Lerp(-258,258,u),-268);
             flightSpark.localScale=Vector3.one*Mathf.Sin(u*Mathf.PI);
-            if (toHub || !LandingAllowed) return;
+            if (transferring || toHub || !LandingAllowed) return;
             int ready=prepared ? link.LandingCount : -1, total=link.PlayerCount;
             if (flightReady==ready && flightCrew==total) return;
             flightReady=ready;

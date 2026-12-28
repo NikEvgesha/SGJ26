@@ -41,7 +41,7 @@ namespace LittlePlanet.PlanetSystem
                 return lab.Science>=price ? "Откройте в ангаре за "+price+" ед. науки"
                     : "Не хватает "+(price-lab.Science)+" ед. науки";
             string percent=(Mathf.Floor(melt*1000000)/10000).ToString("0.####",CultureInfo.InvariantCulture).Replace('.',',');
-            return "Растоплено "+percent+" из "+Volume(IceOcean.UnlockFraction*100)+" % льда   ·   "+price+" ед. науки";
+            return "Растоплено "+percent+" из "+IceOcean.UnlockPercent+" % льда   ·   "+price+" ед. науки";
         }
 
         internal static float Threshold(FieldTool tool) => tool switch

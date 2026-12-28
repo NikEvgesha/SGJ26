@@ -162,7 +162,7 @@ namespace LittlePlanet.PlanetSystem
         private const string GameKey = "game";
         private const string GameValue = "LittlePlanet.SnowCrew";
         private const string VersionKey = "protocol";
-        private static string ProtocolVersion => "station-19-" + PlanetLayout.Active.Revision;
+        private static string ProtocolVersion => "station-23-" + PlanetLayout.Active.Revision;
         private const string HostKey = "littleplanet_host";
         private const string FullKey = "littleplanet_full";
         private const string MemberCountKey = "littleplanet_members";
@@ -395,7 +395,7 @@ namespace LittlePlanet.PlanetSystem
 
         private void ReceiveInvite(ulong id)
         {
-            if (!IsAvailable || id == LobbyId || id == LaunchLobby)
+            if (WorldSave.Preview || !IsAvailable || id == LobbyId || id == LaunchLobby)
                 return;
             CSteamID target = new(id);
             if (!target.IsValid() || !target.IsLobby())
@@ -491,7 +491,7 @@ namespace LittlePlanet.PlanetSystem
             lobbyEntered.Set(call);
         }
 
-        private bool CanStartLobby() => IsAvailable && !HasLobby && !lobbyRequestPending;
+        private bool CanStartLobby() => !WorldSave.Preview && IsAvailable && !HasLobby && !lobbyRequestPending;
 
         private void BeginLobbyRequest(string status)
         {

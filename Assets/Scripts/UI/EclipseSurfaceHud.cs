@@ -9,12 +9,21 @@ namespace LittlePlanet.UI
 {
     internal sealed partial class EclipseHud
     {
+        internal static readonly Color ResultsBackdrop=new(.006f,.019f,.04f,1f);
         private SurfaceSession surface;
         private EclipseGlyph reticle;
         private GameObject lobbyPanel, endScreen;
         private bool lobbyOpen;
         private TMP_Text crewStatus, countdown, roster, feedback;
+        private RectTransform clockPanel;
         private TMP_Text readyCount, personalIce, personalGrowth, shiftForecast;
+        private TMP_Text trialDistance, trialCourse, routeText;
+        private RectTransform routeBar;
+        private RectTransform droneBar;
+        private TMP_Text droneText;
+        private (int ice,int growth) shownDroneWork=(-1,-1);
+        private (int site,int course,int count,int total,bool near,bool low,bool used,bool beacon,string biome,bool transfer) lastRoute;
+        private int trialDecimetres=-1;
         private int shownForecast=-1;
         private double shownIce=-1, shownGrowth=-1;
         private int landingCount=-1, landingTotal=-1, shownCrew=-1;
@@ -30,21 +39,18 @@ namespace LittlePlanet.UI
             Close();
             endScreen.SetActive(false);
             foreach (Transform child in endScreen.transform) Destroy(child.gameObject);
-            lastVotes=lastPlayers=displayedTime=lastDecimetres=-1;
+            lastVotes=lastPlayers=displayedTime=-1;
             shownIce=shownGrowth=-1;
             shownForecast=-1;
+            trialDecimetres=-1;
+            lastRoute.site=-1;
+            shownDroneWork=(-1,-1);
+            droneBar.gameObject.SetActive(false);
             landingCount=landingTotal=shownCrew=-1;
             surfaceHudWidth=0;
             nextRefresh=0;
-            countdown.enabled=true;
+            clockPanel.gameObject.SetActive(true);
             brushHint=null;
-            waterTarget=null;
-            if (scannerHint!=null)
-            {
-                Destroy(scannerHint.gameObject);
-                Destroy(waterPin.gameObject);
-                scannerHint=null;
-            }
             MakeScannerHud();
         }
 
@@ -54,28 +60,65 @@ namespace LittlePlanet.UI
             run=Expedition.Current;
             var steam=surface.Steam;
             crewStatus=Label(root,TopRight,-304,-74,470,22,"",TextAlignmentOptions.Right,3);
-            countdown=Label(root,new(.5f,1),0,-74,830,27,"",TextAlignmentOptions.Center,4);
+            // A short, dark backing keeps the clock legible against sunlit ice.
+            // Only the longer landing messages need the wider panel.
+            var contrast=new Color(.015f,.057f,.091f,.94f);
+            clockPanel=Rect(root,"Shift clock",new(.5f,1),0,-64,352,50);
+            Draw<Image>(clockPanel,contrast);
+            countdown=Label(clockPanel,Middle,0,0,316,28,"",TextAlignmentOptions.Center,3);
+            countdown.fontStyle=FontStyles.Bold;
+            countdown.enableAutoSizing=true;
+            countdown.fontSizeMin=20;
+            countdown.fontSizeMax=28;
             MakeScannerHud();
             MakeToolBar();
             // The two personal counters and shared estimate sit on a single
             // line below the clock. Hide the strip with the rest of the field UI.
             var work=Rect(toolOverlay,"Shift progress",TopLeft,493,-121,904,40);
-            Draw<Image>(work,new Color(.022f,.068f,.11f,.81f));
-            var divider=new Color(.57f,.8f,1,.35f);
+            Draw<Image>(work,contrast);
+            var divider=new Color(.57f,.8f,1,.48f);
             Draw<Image>(Rect(work,"Divider",Middle,-182,0,2,20),divider);
             Draw<Image>(Rect(work,"Divider",Middle,88,0,2,20),divider);
             personalIce=Label(work,Middle,-317,0,244,19,"");
             personalIce.color=Color.white;
             personalGrowth=Label(work,Middle,-47,0,244,19,"");
-            personalGrowth.color=new Color(.56f,.93f,.75f);
+            personalGrowth.color=new Color(.65f,1,.8f);
             shiftForecast=Label(work,Middle,283,0,310,19,"");
-            shiftForecast.color=new Color(1,.83f,.55f);
+            shiftForecast.color=new Color(1,.87f,.62f);
             ScienceIcon(shiftForecast);
             foreach (var text in new[]{personalIce,personalGrowth,shiftForecast})
             {
                 text.enableAutoSizing=true;
                 text.fontSizeMin=14;
                 text.fontSizeMax=19;
+            }
+            routeBar=Rect(toolOverlay,"Surface navigation",TopLeft,416,-170,750,40);
+            Draw<Image>(routeBar,contrast);
+            routeText=Label(routeBar,Middle,0,0,718,19,"",TextAlignmentOptions.Left);
+            routeText.color=new Color(1,.84f,.54f);
+            routeText.enableAutoSizing=true;
+            routeText.fontSizeMin=15;
+            routeText.fontSizeMax=19;
+            routeBar.gameObject.SetActive(false);
+            droneBar=Rect(toolOverlay,"Drone shift bonus",TopLeft,383,-219,684,40);
+            Draw<Image>(droneBar,contrast);
+            droneText=Label(droneBar,Middle,0,0,652,19,"",TextAlignmentOptions.Left);
+            droneText.enableAutoSizing=true;
+            droneText.fontSizeMin=15;
+            droneText.fontSizeMax=19;
+            droneBar.gameObject.SetActive(false);
+            lastRoute.site=-1;
+            if (PlanetLayout.Active.IsTrial)
+            {
+                var trial=Rect(toolOverlay,"Radius trial",TopRight,-251,-134,420,66);
+                Draw<Image>(trial,contrast);
+                trialCourse=Label(trial,Middle,0,-13,396,17,"");
+                trialCourse.color=new Color(.65f,1,.8f);
+                trialDistance=Label(trial,Middle,0,13,396,19,"");
+                trialDistance.color=Halo;
+                trialDistance.enableAutoSizing=true;
+                trialDistance.fontSizeMin=15;
+                trialDistance.fontSizeMax=19;
             }
             lobbyPanel=Panel("Экипаж",640);
             var panel=lobbyPanel.transform;
@@ -107,7 +150,7 @@ namespace LittlePlanet.UI
             var shade=Rect(root,"Shift complete",Middle,0,0,0,0);
             shade.anchorMin=Vector2.zero;
             shade.anchorMax=Vector2.one;
-            Draw<UnityEngine.UI.Image>(shade,new Color(.006f,.019f,.04f,.973f),true);
+            Draw<UnityEngine.UI.Image>(shade,ResultsBackdrop,true);
             endScreen=shade.gameObject;
             endScreen.SetActive(false);
         }
@@ -118,16 +161,26 @@ namespace LittlePlanet.UI
         static string GrowthAmount(double kg) =>
             (kg>0 && kg<.01 ? "<0,01" : kg.ToString("0.##").Replace('.',','))+" кг";
 
+        static string TrialReadout(int dm) =>
+            $"Радиус {PlanetLayout.Radius:0} м   ·   Твой путь {dm/10},{dm%10} м";
+
         void MakeResults()
         {
             var link=run.Link;
             var lab=link.Lab;
+            var progress=link.Progress;
+            var leaf=new Color(.64f,1,.75f);
             var rows=link.Stats.Rows;
             var shade=endScreen.transform;
             int count=Mathf.Min(8,rows.Count);
             float top=303+20*(count-1);
-            Glyph(shade,EclipseGlyph.Shape.Rise,0,top,70,70,Halo);
-            Label(shade,Middle,0,top-66,800,46,"Конец смены",TextAlignmentOptions.Center,4);
+            if (trialDistance!=null)
+                Label(shade,Middle,0,top+55,900,22,TrialReadout(Mathf.RoundToInt(surface.TrialMetres*10))+
+                    (surface.TrialArrival<0 ? "" : $"    ·    Низина за {surface.TrialArrival:0.0} с")).color=Halo;
+            Glyph(shade,progress.Complete ? EclipseGlyph.Shape.Seedling : EclipseGlyph.Shape.Rise,
+                0,top,70,70,progress.Complete ? leaf : Halo);
+            Label(shade,Middle,0,top-66,800,46,progress.Complete ? "Планета восстановлена!" :
+                "Конец смены",TextAlignmentOptions.Center,4).color=progress.Complete ? leaf : Color.white;
             Glyph(shade,EclipseGlyph.Shape.Horizon,0,top-112,840,8,Halo);
             TMP_Text Left(float y,string text,float size=21) =>
                 Label(shade,Middle,-258,y,274,size,text,TextAlignmentOptions.Left);
@@ -194,6 +247,20 @@ namespace LittlePlanet.UI
                     });
             }
             float line=top-227-(count-1)*40;
+            // Drone work is paid once, separately from the player shares.
+            // It stays visible on every page of the crew list.
+            if (progress.AutoScience>0 || lab.Level(Research.ThermalFleet)>0 && !progress.Complete)
+            {
+                float y=line-9;
+                string fleet=ClimatePlan.Active(link) ? $"Дроны   ·   +{ClimatePlan.ManualBoost} % мощности" : "Дроны";
+                Left(y,fleet,19).color=leaf;
+                Number(-31,y,IceAmount(progress.AutoIce)).color=leaf;
+                Number(132,y,GrowthAmount(progress.AutoGrowth)).color=leaf;
+                var automatic=Right(y,"+"+progress.AutoScience);
+                automatic.color=leaf;
+                ScienceIcon(automatic);
+                line-=40;
+            }
             Glyph(shade,EclipseGlyph.Shape.Horizon,0,line,840,8,Halo);
             // The figures above are individual shares of the payout. This
             // breakdown uses the crew totals before applying its bonus once.
@@ -211,13 +278,13 @@ namespace LittlePlanet.UI
                 ScienceIcon(points);
             }
             Source(-395,EclipseGlyph.Shape.Snowflake,Halo,"Плавка льда",IceAmount(lab.Melted),
-                CrewResearch.IceScience(lab.Melted));
+                lab.IceReward(lab.Melted));
             Source(24,EclipseGlyph.Shape.Seedling,new Color(.56f,.93f,.75f),"Озеленение",GrowthAmount(lab.Grown),
-                CrewResearch.GrowthScience(lab.Grown));
+                lab.GreenReward(lab.Grown));
             Draw<Image>(Rect(shade,"Divider",Middle,0,line-44,1,51),new Color(.57f,.8f,1,.35f));
             line-=28;
-            Label(shade,Middle,-293,line-73,204,19,"Базовая награда",TextAlignmentOptions.Left).color=Halo;
-            var basic=Number(-100,line-73,"+"+lab.BaseReward,19);
+            Label(shade,Middle,-293,line-73,204,19,"Доход корабля",TextAlignmentOptions.Left).color=Halo;
+            var basic=Number(-100,line-73,"+"+lab.ShipReward,19);
             basic.color=Halo;
             ScienceIcon(basic);
             Label(shade,Middle,136,line-73,224,19,$"Бонус экипажа   +{lab.BonusPercent}%",TextAlignmentOptions.Left).color=Halo;
@@ -226,7 +293,7 @@ namespace LittlePlanet.UI
             ScienceIcon(bonus);
             var gold=new Color(1,.79f,.50f);
             Left(line-126,"Общий доход",31).color=gold;
-            var income=Right(line-126,"+"+(lab.BaseReward+lab.BonusReward),31);
+            var income=Right(line-126,"+"+(lab.BaseReward+lab.BonusReward+progress.AutoScience),31);
             income.color=gold;
             ScienceIcon(income);
             Left(line-171,"Общий баланс").color=Halo;
@@ -236,13 +303,20 @@ namespace LittlePlanet.UI
             Label(shade,Middle,0,line-210,780,17,link.Leader ? run.SaveMessage : "Мир сохраняется у хоста").color=Halo;
             returnButton=ActionButton(shade,"Вернуться в хаб",0,line-263,420,link.ReturnToHub);
             string goal=null;
-            if (!lab.HasDuo)
+            if (progress.Complete)
+                goal="Весь лёд растаял   ·   Вся суша озеленена";
+            else if (!lab.HasDuo)
             {
                 var tool=FieldGuide.NextTool(lab);
-                goal=FieldGuide.Name(tool)+"   ·   "+FieldGuide.Need(lab,tool,planet.BiomassKg);
+                goal=FieldGuide.Name(tool)+"   ·   "+FieldGuide.Need(lab,tool,link.Progress.BiomassKg);
             }
             else if (!lab.HasScanner && PlanetLayout.Active.HasWater)
-                goal="Сканер воды   ·   "+FieldGuide.ScanGoal(lab,planet.Ice.Volume.GlobalMeltFraction);
+                goal="Сканер воды   ·   "+FieldGuide.ScanGoal(lab,link.Progress.Melted);
+            else if (lab.Level(Research.ThermalFleet)>0)
+                goal="Растоплено льда   "+StationScene.ClimatePercent(progress.Melted)+
+                    "       ·       Озеленено суши   "+StationScene.ClimatePercent(progress.Green);
+            else if (progress.Melted>=IceOcean.UnlockFraction)
+                goal="Климат   ·   Тепловые дроны в мастерской   ·   "+lab.Price(Research.ThermalFleet)+" науки";
             if (goal!=null)
             {
                 var next=Label(shade,Middle,0,line-324,856,22,goal);
@@ -294,17 +368,77 @@ namespace LittlePlanet.UI
             }
         }
 
+        private void UpdateCourse()
+        {
+            var link=run.Link;
+            bool show=surface.Ready;
+            if (routeBar.gameObject.activeSelf!=show) routeBar.gameObject.SetActive(show);
+            if (!show) return;
+            bool transfer=link.Lab.Level(Research.Transfer)>0;
+            string biome=SurfaceBiome.Name(surface.Feet);
+            bool near=transfer && surface.NearPad, low=link.Remaining<=ExpeditionLink.TransferSeconds+1;
+            int count=link.Course<0 || !link.Leader ? 0 : surface.Gathered();
+            var state=(link.LandingIndex,link.Course,count,link.PlayerCount,near,low,link.Transferred,surface.PadRequested,biome,transfer);
+            if (state==lastRoute) return;
+            lastRoute=state;
+            float width=transfer ? (trialDistance==null ? 904 : 750) : 410;
+            routeBar.anchoredPosition=new Vector2(41+width*.5f,-170);
+            routeBar.sizeDelta=new Vector2(width,40);
+            routeText.rectTransform.sizeDelta=new Vector2(width-32,32);
+            string location=link.Sites.Name(link.LandingIndex)+"   ·   "+biome;
+            if (!transfer)
+            {
+                routeText.text=location;
+                return;
+            }
+            string action=link.Transferred ? "Перелёт использован" : low ? "Мало времени для перелёта" :
+                link.Course<0 ? (link.Leader && near ? "F   Выбрать зону для перелёта" :
+                near ? "Маршрут выбирает хост у челнока" :
+                surface.PadRequested ? "F   Скрыть маяк челнока" : "F   Показать путь к челноку") :
+                !link.Leader ? (near ? "Ждём старта" : "Вернитесь к челноку") :
+                count<link.PlayerCount ? $"У челнока   {count}/{link.PlayerCount}    ·    F   Сменить курс" :
+                "E   Перелёт за 2 с    ·    F   Сменить курс";
+            string route=link.Course<0 ? location :
+                link.Sites.Name(link.LandingIndex)+"   >   "+link.Sites.Name(link.Course);
+            routeText.text=route+"     /     "+action;
+        }
+
+        private void UpdateDroneWork()
+        {
+            var link=run.Link;
+            bool show=surface.Ready && !link.Progress.Complete && link.Lab.Level(Research.ThermalFleet)>0;
+            if (droneBar.gameObject.activeSelf!=show) droneBar.gameObject.SetActive(show);
+            if (!show) return;
+            // During a shift the host sends each contributor's work, including
+            // previous crew members who left before the settlement.
+            double ice=0,growth=0;
+            foreach (var row in link.Stats.Rows) { ice+=row.Ice; growth+=row.Grown; }
+            int heat=Mathf.FloorToInt((float)ice),seeds=Mathf.FloorToInt((float)growth);
+            bool active=heat>=ClimatePlan.ManualIce || seeds>=ClimatePlan.ManualGrowth;
+            var work=active ? (ClimatePlan.ManualIce,ClimatePlan.ManualGrowth) : (heat,seeds);
+            if (shownDroneWork==work) return;
+            shownDroneWork=work;
+            droneText.color=active ? new Color(.65f,1,.8f) : Halo;
+            droneText.text=active ? $"Экипаж усилил дроны на {ClimatePlan.ManualBoost} % до конца смены" :
+                $"Дроны +{ClimatePlan.ManualBoost} %   ·   Вместе   {heat} / {ClimatePlan.ManualIce} м³ льда   или   {seeds} / {ClimatePlan.ManualGrowth} кг растений";
+        }
+
         private void UpdateSurfaceHud()
         {
             UpdateScannerHud();
+            // On a narrow canvas the progress strip occupies the entire first row.
+            if (trialDistance!=null && root.rect.width!=surfaceHudWidth)
+                ((RectTransform)trialDistance.transform.parent).anchoredPosition=
+                    new Vector2(-251,root.rect.width<1420 ? -181 : -134);
             UpdateToolBar();
+            UpdateFirstIce();
             if (run.Link.Target==Stage.End)
             {
                 if (!endScreen.activeSelf)
                 {
                     Close();
                     planet.MenuOpen=true;
-                    countdown.enabled=false;
+                    clockPanel.gameObject.SetActive(false);
                     var lab=run.Link.Lab;
                     planet.Currency.SetAmount(lab.Science);
                     MakeResults();
@@ -339,6 +473,8 @@ namespace LittlePlanet.UI
                 {
                     landingCount=ready;
                     landingTotal=run.Link.PlayerCount;
+                    clockPanel.sizeDelta=new Vector2(508,50);
+                    countdown.rectTransform.sizeDelta=new Vector2(472,45);
                     countdown.color=Silver;
                     countdown.text=run.Link.Running ? "Синхронизация планеты…" :
                         $"Высадка   ·   Готовы {ready}/{landingTotal}";
@@ -346,14 +482,33 @@ namespace LittlePlanet.UI
             }
             else if (seconds!=displayedTime)
             {
+                if (displayedTime<0)
+                {
+                    clockPanel.sizeDelta=new Vector2(352,50);
+                    countdown.rectTransform.sizeDelta=new Vector2(316,45);
+                }
                 displayedTime=seconds;
                 landingCount=-1;
                 countdown.text=$"СМЕНА  {run.Link.Shift:00}     {seconds/60:00}:{seconds%60:00}";
-                countdown.color=seconds<=5 ? new Color(1,.72f,.41f) : Silver;
+                countdown.color=seconds<=5 ? new Color(1,.74f,.42f) : Color.white;
             }
+            UpdateCourse();
             var steam=surface.Steam;
             if (Time.unscaledTime<nextRefresh) return;
             nextRefresh=Time.unscaledTime+.25f;
+            UpdateDroneWork();
+            if (trialDistance!=null)
+            {
+                int dm=Mathf.RoundToInt(surface.TrialMetres*10);
+                if (dm!=trialDecimetres)
+                {
+                    trialDecimetres=dm;
+                    trialDistance.text=TrialReadout(dm);
+                    trialCourse.text=surface.TrialArrival>=0 ? $"У низины за {surface.TrialArrival:0.0} с" :
+                        surface.TrialRemaining<0 ? "В поясе нет низин" :
+                        $"G   Повернуться к низине   ·   ≈ {surface.TrialRemaining:0} м";
+                }
+            }
             double personal=run.Link.Stats.Melted(run.Link.LocalPeerId);
             double biomass=run.Link.Stats.Grown(run.Link.LocalPeerId);
             if (personal!=shownIce)

@@ -14,6 +14,7 @@ Shader "LittlePlanet/OrbitalGlobe"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Biome.hlsl"
             TEXTURE2D(_MeltMap);
             SAMPLER(sampler_MeltMap);
             CBUFFER_START(UnityPerMaterial)
@@ -56,22 +57,31 @@ Shader "LittlePlanet/OrbitalGlobe"
                 float frost=smoothstep(.35,.68,field+.26*abs(p.y));
                 float fissure=smoothstep(.007,.032,abs(field-.455));
                 float seam=smoothstep(0,.044+fwidth(i.uv.x),i.uv.x);
-                half3 ice=lerp(half3(.035,.25,.44),half3(.86,.95,1),frost);
+                half4 region=RegionWeights(p);
+                half3 ice=lerp(half3(.035,.25,.44),RegionalFrost(region,p.y),frost);
                 ice*=lerp(.72,1,fissure)*lerp(.83,1,seam)*(.88+.17*i.uv.y);
+                float beacon=0;
                 if (_ShowMelt>0)
                 {
                     // Object space keeps the openings fixed as the planet turns.
                     float2 uv=float2(atan2(p.x,p.z)*INV_TWO_PI,p.y*.5)+.5;
                     half4 map=SAMPLE_TEXTURE2D_LOD(_MeltMap,sampler_MeltMap,uv,0);
+                    beacon=map.a;
                     if (map.r>0)
                     {
                         float grain=noise(p*125);
                         float cover=map.r*(1+(grain-.5)*.34);
-                        half3 cut=lerp(half3(.05,.69,.88),half3(.005,.15,.28),map.g);
-                        cut=lerp(cut,half3(.74,.44,.17),map.b);
-                        cut=lerp(cut,half3(.012,.62,.56),map.a);
+                        // Depth is 0..208, followed by a gap to 255 for water.
+                        // Interpolate the bank first, then blend the green canopy.
+                        float depth=map.g*(255.0/208.0);
+                        half3 cut=lerp(half3(.05,.69,.88),half3(.005,.15,.28),saturate(depth));
+                        cut=lerp(cut,GroundTint(region,p.y),smoothstep(.93,1,depth));
+                        cut=lerp(cut,half3(.012,.62,.56),smoothstep(1,1.21,depth));
+                        half3 grove=lerp(BedTint(region,p.y),LeafTint(region,p.y)*1.22,smoothstep(.21,.8,grain));
+                        cut=lerp(cut,grove,map.b);
                         cut*=(.56+.64*grain)*lerp(.83,1,seam);
                         half3 rim=lerp(half3(.42,.85,1),half3(.018,.19,.29),smoothstep(.19,.62,cover));
+                        rim=lerp(rim,half3(.016,.41,.14),map.b);
                         ice=lerp(ice,lerp(rim,cut,smoothstep(.52,.96,cover)),smoothstep(.06,.48,cover));
                     }
                 }
@@ -82,6 +92,18 @@ Shader "LittlePlanet/OrbitalGlobe"
                     float glow=pow(edge,3.5);
                     c+=half3(.034,.45,.87)*glow+half3(.093,.185,.30)*pow(edge,9);
                 }
+                // A thin, warm locator with a coral blossom at the tree. The
+                // distance field rotates with the ground, even at longitude 180.
+                float aa=clamp(fwidth(beacon)*.52,.008,.084);
+                float dist=abs(beacon-.36);
+                float outline=1-smoothstep(.118-aa,.118+aa,dist);
+                float ring=1-smoothstep(.055-aa,.055+aa,dist);
+                float pulse=.9+.1*sin(2.6*_Time.y);
+                float flower=smoothstep(.79-aa,.79+aa,beacon);
+                c=lerp(c,half3(.014,.105,.08),outline*.88);
+                c=lerp(c,half3(1,.88,.40)*pulse,ring);
+                c=lerp(c,half3(1,.22,.12),flower);
+                c+=half3(.3,.56,.18)*smoothstep(.84,.98,beacon);
                 return half4(c,1);
             }
             ENDHLSL

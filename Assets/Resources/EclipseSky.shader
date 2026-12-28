@@ -11,8 +11,11 @@ Shader "LittlePlanet/EclipseSky"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "OrbitBackdrop.hlsl"
+            #include "Biome.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _Surface;
+                float3 _Horizon;
+                float4 _Climate;
             CBUFFER_END
 
             struct Varyings
@@ -38,6 +41,46 @@ Shader "LittlePlanet/EclipseSky"
                 return frac((n.xxy + n.yxx) * n.zyx);
             }
 
+            // Local vertical follows the explorer round the sphere. The first
+            // air catches light along the long ray at the limb, then overhead.
+            half3 TemperateSky(float3 ray,half3 space,float sun)
+            {
+                float air=_Climate.w;
+                if (air<=0) return space;
+                float altitude=dot(ray,_Horizon);
+                half4 w=RegionWeights(_Climate.xyz);
+                half3 shore=Regional(w,_Climate.y,
+                    half3(.91,.82,.62),half3(.47,.94,.88),half3(1,.57,.28),
+                    half3(.65,.86,.94),half3(.58,.96,1),half3(.87,.66,1));
+                half3 zenith=Regional(w,_Climate.y,
+                    half3(.034,.217,.63),half3(.014,.33,.65),half3(.104,.235,.53),
+                    half3(.039,.196,.55),half3(.03,.118,.4),half3(.093,.067,.315));
+                half height=saturate(altitude+.15);
+                half limb=exp2(-height*8.6);
+                half3 horizon=lerp(half3(.4,.75,1),shore,.78);
+                half3 blue=lerp(zenith,horizon,limb);
+
+                // Compress cloud bands along the local vertical at every
+                // latitude. Oblique projections avoid seams at the poles.
+                float3 uv=(ray+_Horizon*(altitude*2.2))*7+_Time.y*float3(.009,-.005,.004);
+                float banks=.64*cloud(uv.xy+uv.z*float2(.74,-.66))
+                           +.51*cloud(uv.zy*1.71+uv.x*.8+3)
+                           +.33*cloud(uv.xz*3.1+uv.y*.97)
+                           +.2*cloud(uv.zy*7.3+uv.x*2.55);
+                float veil=smoothstep(.90,1.16,banks)*smoothstep(-.035,.105,altitude)*smoothstep(.07,.24,sun);
+                // Polar cloud density must not depend on longitude.
+                half coverage=lerp(lerp(.52,.16,w.y),.22,w.w);
+                blue=lerp(blue,lerp(half3(1,1,1),shore,.23),veil*coverage*air);
+
+                // Two colours at opposite poles, strongest just above the rim.
+                float ribbon=.16+.085*sin(dot(ray,float3(7,2,4))+_Time.y*.12);
+                half curtain=exp2(-abs(altitude-ribbon)*17)*w.w;
+                blue+=(_Climate.y>0?half3(.05,.44,.25):half3(.43,.14,.44))*curtain;
+                half density=air*lerp(.98,1.78,limb);
+                half scatter=smoothstep(0,1,density);
+                return lerp(space,blue,scatter);
+            }
+
             half4 Frag(Varyings i) : SV_Target
             {
                 float2 screen = i.proj.xy / i.proj.w;
@@ -56,7 +99,11 @@ Shader "LittlePlanet/EclipseSky"
                     half3 sky=half3(.002,.005,.014)+nebula*half3(.01,.024,.044);
                     sky+=half3(.57,.8,1)*star;
                     if (menu) return half4(sky,1);
-                    sky+=half3(1,.74,.38)*(exp2(-sun*12)*.62+1-smoothstep(.033,.036,sun));
+                    sky=TemperateSky(d,sky,sun);
+                    // Reserve headroom for the disk above the bright horizon.
+                    half halo=exp2(-sun*12)*.62;
+                    sky*=1-_Climate.w*halo;
+                    sky+=half3(1,.74,.38)*(halo*(1-.4*_Climate.w)+1-smoothstep(.033,.036,sun));
                     return half4(sky,1);
                 }
                 float2 cell = p*10;

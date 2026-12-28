@@ -75,7 +75,7 @@ namespace LittlePlanet.PlanetSystem
         private void UpdateRoomLabels()
         {
             archiveSign.text=club.MuseumUnlocked ? "ДОСТУП ОТКРЫТ" : "ПОСЛЕ ПЕРВОЙ СМЕНЫ";
-            gardenSign.text=club.GardenUnlocked ? "ДОСТУП ОТКРЫТ" : $"РАСТОПИТЕ {Number(IceOcean.UnlockFraction*100)}% ЛЬДА";
+            gardenSign.text=club.GardenUnlocked ? "ДОСТУП ОТКРЫТ" : $"РАСТОПИТЕ {IceOcean.UnlockPercent} % ЛЬДА";
             archiveSign.color=club.MuseumUnlocked ? Ice : Gold;
             gardenSign.color=club.GardenUnlocked ? Ice : Gold;
         }
@@ -98,7 +98,7 @@ namespace LittlePlanet.PlanetSystem
             if (index==StationClub.MuseumDoor)
                 return club.MuseumUnlocked ? "E    Открыть музей" : "Музей после первой смены";
             if (index==StationClub.GardenDoor)
-                return club.GardenUnlocked ? "E    Открыть оранжерею" : $"Растопите {Number(IceOcean.UnlockFraction*100)} % льда";
+                return club.GardenUnlocked ? "E    Открыть оранжерею" : $"Растопите {IceOcean.UnlockPercent} % льда";
             var game=club.Games[index];
             if (game.Seats[1]!=ClubMatch.Empty) return Tables[index]+"   ·   Занято";
             if (game.Seats[0]!=ClubMatch.Empty) return "E    Вступить   ·   "+Tables[index];

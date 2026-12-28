@@ -19,7 +19,7 @@ namespace LittlePlanet.PlanetSystem
         private const float Units=4096;
         internal static readonly int Mask=LayerMask.GetMask("SurfaceIce");
         private readonly Planet planet;
-        private readonly float thickness, latitude;
+        private readonly float thickness, latitude, highWater;
         private readonly GameObject root;
         private readonly Material material;
         private readonly Quad[] blocks;
@@ -76,8 +76,10 @@ namespace LittlePlanet.PlanetSystem
         {
             get
             {
-                foreach (int id in edits.Keys) yield return id;
+                if (biomes!=null) yield return ClimateRecord;
+                foreach (int id in edits.Keys) if (!Clear(id)) yield return id;
                 foreach (int id in gardens.Keys) yield return ~id;
+                if (seedBlock>=0) yield return TreeRecord;
             }
         }
         internal int BlockCount => blocks.Length;
@@ -147,20 +149,24 @@ namespace LittlePlanet.PlanetSystem
         }
 
         public IceVolume(Planet planet,List<Vector3> floor,float thickness,float latitude)
+            : this(planet,floor,thickness,latitude,planet.Tiles,planet.HighWater) { }
+
+        internal IceVolume(Planet planet,List<Vector3> floor,float thickness,float latitude,IReadOnlyList<Tile> terrain,float highWater)
         {
             this.planet=planet;
             this.thickness=thickness;
             this.latitude=latitude;
+            this.highWater=highWater;
             root=new GameObject("Snow mantle");
             root.transform.SetParent(planet.transform,false);
             material=new Material(Resources.Load<Shader>("CaveIce"));
             material.SetFloat("_Latitude",latitude);
-            int tiles=planet.Tiles.Count;
+            int tiles=terrain.Count;
             blocks=new Quad[(floor.Count-tiles)*3];
             offsets=new int[tiles+1];
             bounds=new Bounds[tiles];
             int src=0,dst=0;
-            foreach (var tile in planet.Tiles)
+            foreach (var tile in terrain)
             {
                 int id=tile.Index;
                 offsets[id]=dst;
@@ -259,7 +265,7 @@ namespace LittlePlanet.PlanetSystem
         {
             int first=page*PageSize, end=Math.Min(blocks.Length,first+PageSize);
             indices.Clear();
-            bool Cut(int index) => edits.TryGetValue(index,out var part) && part.published;
+            bool Cut(int index) => Clear(index) || edits.TryGetValue(index,out var part) && part.published;
             for (int i=first;i<end;i+=3)
             {
                 int a=(i-first)*4;
@@ -323,7 +329,7 @@ namespace LittlePlanet.PlanetSystem
         internal bool Carve(Vector3 p,float seconds,HashSet<int> changed,out double melted,float radius=.81f)
         {
             melted=0;
-            if (seconds<=0 || Mathf.Abs(p.normalized.y)>latitude) return false;
+            if (seconds<=0 || !OpenWorld && Mathf.Abs(p.normalized.y)>latitude) return false;
             int heat=Mathf.Max(1,Mathf.RoundToInt(seconds*Units));
             bool modified=false;
             touchedBlocks.Clear();
@@ -348,6 +354,7 @@ namespace LittlePlanet.PlanetSystem
 
         private bool CarveBlock(int id,Vector3 p,float radius,int heat,out float weight)
         {
+            if (Clear(id)) { weight=0; return false; }
             var points=Grid(id).points;
             float radiusSquared=radius*radius;
             short[] field=edits.TryGetValue(id,out var part) ? part.field : intact;
@@ -359,7 +366,7 @@ namespace LittlePlanet.PlanetSystem
                 float dx=point.x-p.x,dy=point.y-p.y,dz=point.z-p.z;
                 float d2=dx*dx+dy*dy+dz*dz;
                 if (d2>radiusSquared) continue;
-                if (Mathf.Abs(point.normalized.y)>latitude) continue;
+                if (!OpenWorld && Mathf.Abs(point.normalized.y)>latitude) continue;
                 int old=field[k];
                 int cut=Mathf.RoundToInt((Mathf.Sqrt(d2)-radius)*Units);
                 // Keep samples outside the sphere intact and never refreeze.
@@ -415,6 +422,8 @@ namespace LittlePlanet.PlanetSystem
             var grid=Grid(id);
             var part=edits[id];
             part.scheduled=false;
+            if (Clear(id)) return;
+            if (across!=null && across[id]>=0 && Clear(across[id])) cliffsDirty=true;
             if (part.mesh==null) MakePart(true,part);
             part.collider.sharedMesh=null;
             builder.Build(part.mesh,grid.points,grid.uv,part.field);
@@ -430,6 +439,12 @@ namespace LittlePlanet.PlanetSystem
         {
             foreach (int i in dirtyPages) PublishPage(i);
             dirtyPages.Clear();
+            PublishCliffs();
+            if (refreshClimate)
+            {
+                planet.FlushBiomes();
+                refreshClimate=false;
+            }
         }
 
         // Host physics is authoritative for everyone, even outside the camera.
@@ -524,11 +539,13 @@ namespace LittlePlanet.PlanetSystem
         // top, so a tunnel below an intact roof cannot open a hole on the globe.
         internal byte[] CaptureGlobe()
         {
-            if (edits.Count==0) return null;
+            if (edits.Count==0 && cleared==0) return null;
             var map=new OrbitalMelt();
+            MarkClimate(map);
             float sea=planet.CurrentWaterRadius;
             foreach (var pair in edits)
             {
+                if (Clear(pair.Key)) continue;
                 ref var q=ref blocks[pair.Key];
                 var field=pair.Value.field;
                 for (int y=0;y<Width;y++)
@@ -548,6 +565,7 @@ namespace LittlePlanet.PlanetSystem
                     }
                 }
             }
+            MarkGardens(map);
             return map.Pack();
         }
 
@@ -555,6 +573,8 @@ namespace LittlePlanet.PlanetSystem
         internal void WriteBlock(BinaryWriter w,int id)
         {
             w.Write(id);
+            if (id==ClimateRecord) { WriteClimate(w); return; }
+            if (id==TreeRecord) { WriteTree(w); return; }
             if (id<0) { WriteSoil(w,~id); return; }
             var field=edits[id].field;
             int i=0;
@@ -573,6 +593,8 @@ namespace LittlePlanet.PlanetSystem
         internal void ReadBlock(BinaryReader r,bool inspect=false)
         {
             int id=r.ReadInt32();
+            if (id==ClimateRecord) { ReadClimate(r,inspect); return; }
+            if (id==TreeRecord) { ReadTree(r); return; }
             if (id<0) { ReadSoil(r,~id,inspect); return; }
             if ((uint)id>=blocks.Length) throw new InvalidDataException();
             var field=Activate(id).field;
@@ -588,6 +610,7 @@ namespace LittlePlanet.PlanetSystem
                 end=start+count;
                 for (int i=start;i<end;i++) field[i]=r.ReadInt16();
             }
+            if (Clear(id)) { Array.Fill(field,(short)-1); return; }
             Schedule(id);
             if (inspect) Inspect(id);
         }
@@ -598,6 +621,7 @@ namespace LittlePlanet.PlanetSystem
         {
             root.SetActive(false);
             DisposeSoil();
+            if (cliffs!=null) Object.Destroy(cliffs.mesh);
             foreach (var part in edits.Values) Object.Destroy(part.mesh);
             foreach (var page in pages) Object.Destroy(page.mesh);
             Object.Destroy(root);

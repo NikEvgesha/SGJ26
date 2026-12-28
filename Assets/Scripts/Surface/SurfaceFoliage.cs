@@ -22,9 +22,10 @@ namespace LittlePlanet.PlanetSystem
                 int id=pendingPlants.Dequeue();
                 var plot=gardens[id];
                 plot.pending=false;
-                if (edits.TryGetValue(id,out var ice)) DrawSoil(id,plot,ice.field);
+                if (!Planted(id) && GroundField(id) is { } field) DrawSoil(id,plot,field);
                 if (Time.realtimeSinceStartupAsDouble>=deadline) break;
             }
+            if (seedBlock>=0) DrawTree();
             if (plants!=null) plants.SetFloat(SeaLevel,planet.CurrentWaterRadius);
             return pendingPlants.Count==0;
         }
@@ -96,7 +97,7 @@ namespace LittlePlanet.PlanetSystem
             {
                 int k=y*Cells+x;
                 float amount=plot.cover[k]/(float)ushort.MaxValue;
-                if (amount<=.42f || !Exposed(field,x,y)) continue;
+                if (amount<=SproutThreshold || !Exposed(field,x,y)) continue;
                 var p=Centre(q,x,y);
                 var up=p.normalized;
                 var tangent=Vector3.Cross(Vector3.up,up).normalized;
@@ -104,7 +105,7 @@ namespace LittlePlanet.PlanetSystem
                 uint seed=unchecked((uint)(id*SoilCount+k+1)*2654435761u);
                 float phase=(seed>>16)*(2*Mathf.PI/65536);
                 float hue=(seed&255)/255f;
-                float height=(.066f+.085f*hue)*Mathf.InverseLerp(.42f,1,amount);
+                float height=(.066f+.085f*hue)*Mathf.InverseLerp(SproutThreshold,1,amount);
                 float datum=Vector3.Dot(p,normal);
                 var offset=(tangent*Mathf.Cos(phase)+across*Mathf.Sin(phase))*.027f;
                 // Offset within the terrain triangle's plane, never off the bed.

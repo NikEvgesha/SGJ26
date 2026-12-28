@@ -40,6 +40,7 @@ namespace LittlePlanet.PlanetSystem
         internal WorldSave PendingWorld { get; set; }
         internal string SaveMessage { get; private set; }
         internal bool SaveFailed { get; private set; }
+        internal Planet Surface => surface;
         private Planet surface;
         private SurfaceSession session;
         private int seconds=30;
@@ -90,8 +91,6 @@ namespace LittlePlanet.PlanetSystem
             // Capture before the first return vote, including an immediate solo return.
             if (previous==Stage.Planet && Link.Target==Stage.End && Link.Leader && surface!=null)
             {
-                Link.Progress=new PlanetProgress(surface.Ice.Volume.GlobalMeltFraction,
-                    surface.Atmosphere,surface.BiomassKg);
                 SaveIce();
                 PlayLog.Event($"shift end melted={Link.Progress.Melted:0.00000} science={Link.Lab.Science}");
                 SaveWorld();
@@ -125,10 +124,15 @@ namespace LittlePlanet.PlanetSystem
                 if (ownsWorld && PendingWorld!=null)
                 {
                     Link.Restore(PendingWorld);
+                    if (WorldSave.TreePreview) SelectTool(FieldTool.Water);
+                    if (WorldSave.ClimatePreview) SelectTool(FieldTool.Duo);
                     world=PendingWorld.Ice;
-                    WaterAnnounced=Link.Progress.HasWater;
-                    SaveMessage="Мир загружен";
-                    PlayLog.Event($"save loaded shift={Link.Shift}");
+                    // Older saves can cross the new threshold on load.
+                    WaterAnnounced=Link.Lab.HasScanner;
+                    SaveMessage=WorldSave.FlightPreview ? "Проверка полётов   ·   Мир не сохраняется" :
+                        WorldSave.ClimatePreview ? "Климат   ·   Прогресс проверки не сохраняется" :
+                        WorldSave.TreePreview ? "Первое дерево   ·   Прогресс проверки не сохраняется" : "Мир загружен";
+                    PlayLog.Event(WorldSave.FlightPreview ? $"flight preview science={Link.Lab.Science}" : $"save loaded shift={Link.Shift}");
                 }
                 PendingWorld=null;
             }
@@ -159,7 +163,7 @@ namespace LittlePlanet.PlanetSystem
 
         internal void SaveWorld()
         {
-            if (!ownsWorld || !Link.Leader || Link.Target is not (Stage.Hub or Stage.End)) return;
+            if (WorldSave.Preview || !ownsWorld || !Link.Leader || Link.Target is not (Stage.Hub or Stage.End)) return;
             try
             {
                 WorldSave.Store(Link,world);
@@ -202,12 +206,18 @@ namespace LittlePlanet.PlanetSystem
                 planet.SetAtmosphere(Link.Progress.Atmosphere);
                 planet.BiomassKg=Link.Progress.BiomassKg;
                 var volume=planet.Ice.Volume;
+                volume.OpenLatitudes(Link.Lab.Level(Research.Poles)>0);
                 volume.Removed=r.ReadDouble();
                 while (stream.Position<stream.Length) volume.ReadBlock(r,true);
                 // Density data can be streamed immediately. Restore meshes in
                 // small slices while the crew is still aboard the station.
                 session.Restoring=true;
                 planet.SetEquatorMelt(volume.MeltFraction);
+                // The orbital snapshot in a pre-rebalance save may still show
+                // exposed soil at sites that now have water. Rebuild from the
+                // restored density fields before guests receive the map.
+                if (Link.Progress.HasWater && !Link.Lab.HasScanner)
+                    Link.GlobeMap=volume.CaptureGlobe();
             }
         }
 

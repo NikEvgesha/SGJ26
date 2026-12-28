@@ -8,10 +8,12 @@ namespace LittlePlanet.PlanetSystem
 
     internal enum Research : byte
     {
-        // The first twelve slots are also the on-disk order in version 1.
+        // Append only. v1 stops before Water, v2 and v3 before Navigation, v4 before ThermalFleet.
         BurnerRadius, BurnerReach, BurnerPower, LanceRadius, LanceReach, LancePower,
         Duration, Sprint, Bonus, Lance, Scanner, ScanRadius,
-        Water, WaterRadius, WaterReach, WaterPower, Duo, DuoRadius, DuoReach, DuoPower
+        Water, WaterRadius, WaterReach, WaterPower, Duo, DuoRadius, DuoReach, DuoPower,
+        Navigation, Transfer, ShipIncome, IceRate, GreenRate,
+        ThermalFleet, SeederFleet, Climate, Poles
     }
 
     internal readonly struct HeatTool
@@ -34,18 +36,37 @@ namespace LittlePlanet.PlanetSystem
         private static readonly int[] Prices={
             8,7,9,  32,24,36,   // burner, lance
             48,22,50, 100,90,35, // crew, lance licence, scanner
-            300,30,24,34, 900,100,85,120 // irrigation, combined tool
+            300,30,24,34, 900,100,85,120, // irrigation, combined tool
+            60,180,25,40,40, // navigation, transfer, ship income, ice and growth rates
+            240,220,580,0 // heat, seeds, climate, polar charter
         };
+        private const int ShipPerRank=5, RatePerRank=15, BonusPerRank=20;
+        internal const int TransferNavigation=2;
         private readonly byte[] levels=new byte[Prices.Length];
+        private byte destination;
         private double startIce;
         private float startBiomass;
         internal int Science { get; private set; }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal static CrewResearch ForPreview(int budget) => new() { Science=budget };
+#endif
         internal float Melted { get; private set; }
         internal float TotalMelted { get; private set; }
         internal float Grown { get; private set; }
         internal int BaseReward { get; private set; }
+        internal int ShipReward { get; private set; }
         internal int BonusReward { get; private set; }
         internal int Revision { get; private set; }
+        internal byte Destination
+        {
+            get=>destination;
+            set
+            {
+                if (value>DestinationLimit(levels)) throw new ArgumentOutOfRangeException(nameof(value));
+                if (value!=destination) Revision++;
+                destination=value;
+            }
+        }
         internal bool HasLance => Level(Research.Lance)>0;
         internal bool HasWater => Level(Research.Water)>0;
         internal bool HasDuo => Level(Research.Duo)>0;
@@ -60,8 +81,15 @@ namespace LittlePlanet.PlanetSystem
         internal float SprintFactor => 1+Value(Research.Sprint)/100;
         internal const int ExtraSeconds=10;
         internal int Level(Research item) => levels[(int)item];
-        internal static int Limit(Research item) =>
-            item is Research.Lance or Research.Scanner or Research.Water or Research.Duo ? 1 : 5;
+        private static int DestinationLimit(byte[] inventory) => inventory[(int)Research.Poles]>0 ?
+            LandingSites.MaxSites-1 : inventory[(int)Research.Navigation];
+        internal static int Limit(Research item) => item switch
+        {
+            Research.Lance or Research.Scanner or Research.Water or Research.Duo or Research.Transfer or Research.Poles=>1,
+            Research.Navigation or Research.Climate=>3,
+            Research.ShipIncome or Research.IceRate or Research.GreenRate=>4,
+            _=>5
+        };
         internal int Price(Research item) => Prices[(int)item]<<Level(item);
 
         // The shop preview and the simulation use the same per-level values.
@@ -84,8 +112,12 @@ namespace LittlePlanet.PlanetSystem
                 Research.DuoReach=>Value(water ? Research.WaterReach : Research.LanceReach)+.4f*n,
                 Research.DuoPower=>Value(water ? Research.WaterPower : Research.LancePower)+15*n,
                 Research.Sprint=>12*n,
-                Research.Bonus=>20*n,
+                Research.Bonus=>BonusPerRank*n,
                 Research.ScanRadius=>12+6*n,
+                Research.Navigation=>1+n,
+                Research.Transfer=>n,
+                Research.ShipIncome=>ShipPerRank*n,
+                Research.IceRate or Research.GreenRate=>RatePerRank*n,
                 _=>0
             };
         }
@@ -119,7 +151,12 @@ namespace LittlePlanet.PlanetSystem
                 Research.LanceRadius or Research.LanceReach or Research.LancePower=>Has(Research.Lance),
                 Research.ScanRadius=>Has(Research.Scanner),
                 Research.Water=>volume>=8,
-                Research.WaterRadius or Research.WaterReach or Research.WaterPower=>Has(Research.Water),
+                Research.WaterRadius or Research.WaterReach or Research.WaterPower or Research.GreenRate=>Has(Research.Water),
+                Research.ThermalFleet=>Has(Research.Duo),
+                Research.SeederFleet=>Has(Research.ThermalFleet),
+                Research.Climate=>Has(Research.SeederFleet),
+                Research.Poles=>Has(Research.Climate),
+                Research.Transfer=>inventory[(int)Research.Navigation]>=TransferNavigation,
                 Research.Duo=>Has(Research.Water) && Has(Research.Lance),
                 Research.DuoRadius or Research.DuoReach or Research.DuoPower=>Has(Research.Duo),
                 _=>(int)item<inventory.Length
@@ -193,6 +230,7 @@ namespace LittlePlanet.PlanetSystem
 
         internal void Begin(Planet planet)
         {
+            planet.Ice.Volume.OpenLatitudes(Level(Research.Poles)>0);
             startIce=planet.Ice.Volume.Removed;
             startBiomass=planet.BiomassKg;
             planet.Currency.SetAmount(Science);
@@ -205,8 +243,29 @@ namespace LittlePlanet.PlanetSystem
             amount>0 ? Mathf.Max(1,Mathf.RoundToInt(scale*Mathf.Sqrt(amount))) : 0;
         internal static int IceScience(float cubicMetres) => Samples(cubicMetres,16);
         internal static int GrowthScience(float kg) => Samples(kg,14);
-        internal int Bonus(int science) => Mathf.RoundToInt(science*(BonusPercent/100f));
         internal static int ResearchYield(float ice,float kg) => IceScience(ice)+GrowthScience(kg);
+        private static int Rated(int samples,int level) =>
+            Mathf.RoundToInt(samples*(100f+RatePerRank*level)/100f);
+        private static int Bonus(int work,int level) => Mathf.RoundToInt(work*(BonusPerRank*level/100f));
+        internal int Bonus(int science) => Bonus(science,Level(Research.Bonus));
+        internal int IceReward(float ice) => Rated(IceScience(ice),Level(Research.IceRate));
+        internal int GreenReward(float kg) => Rated(GrowthScience(kg),Level(Research.GreenRate));
+
+        // The ship pays once per productive shift. Only the crew's work receives
+        // the team percentage. Use the same calculation for forecast, host and guest.
+        private static (int basic,int ship,int bonus) Income(float ice,float growth,byte[] inventory)
+        {
+            int work=Rated(IceScience(ice),inventory[(int)Research.IceRate])+
+                     Rated(GrowthScience(growth),inventory[(int)Research.GreenRate]);
+            int ship=work>0 ? ShipPerRank*inventory[(int)Research.ShipIncome] : 0;
+            return (work+ship,ship,Bonus(work,inventory[(int)Research.Bonus]));
+        }
+
+        internal int ExpectedScience(float ice,float growth)
+        {
+            var income=Income(ice,growth,levels);
+            return income.basic+income.bonus;
+        }
 
         internal void Settle(Planet planet)
         {
@@ -220,10 +279,15 @@ namespace LittlePlanet.PlanetSystem
             Melted=ice;
             Grown=growth;
             TotalMelted=totalIce;
-            BaseReward=ResearchYield(Melted,Grown);
-            BonusReward=Bonus(BaseReward);
+            (BaseReward,ShipReward,BonusReward)=Income(Melted,Grown,levels);
             Science+=BaseReward+BonusReward;
             Revision++;
+        }
+
+        internal void ApplyFleet(float volume,int science)
+        {
+            TotalMelted=volume;
+            Science+=science;
         }
 
         internal void Write(BinaryWriter writer,bool end)
@@ -231,6 +295,7 @@ namespace LittlePlanet.PlanetSystem
             writer.Write(Science);
             writer.Write(levels);
             writer.Write(TotalMelted);
+            writer.Write(Destination);
             if (!end) return;
             writer.Write(Melted);
             writer.Write(Grown);
@@ -238,17 +303,19 @@ namespace LittlePlanet.PlanetSystem
             writer.Write(BonusReward);
         }
 
-        internal static int Bytes(bool end) => sizeof(int)+Prices.Length+sizeof(float)+(end ? 16 : 0);
+        internal static int Bytes(bool end) => sizeof(int)+Prices.Length+sizeof(float)+sizeof(byte)+(end ? 16 : 0);
 
-        internal bool Read(BinaryReader reader,bool end,bool legacy=false)
+        internal bool Read(BinaryReader reader,bool end,bool legacy=false,bool preShip=false,bool preClimate=false)
         {
             int balance=reader.ReadInt32();
-            int count=legacy ? (int)Research.Water : levels.Length;
+            int count=legacy ? (int)Research.Water : preShip ? (int)Research.Navigation :
+                preClimate ? (int)Research.ThermalFleet : levels.Length;
             byte[] incoming=reader.ReadBytes(count);
             if (balance<0 || incoming.Length!=count) return false;
-            if (legacy) Array.Resize(ref incoming,levels.Length);
+            if (count!=levels.Length) Array.Resize(ref incoming,levels.Length);
             float total=legacy ? 0 : reader.ReadSingle();
-            if (!(total>=0 && total<float.MaxValue)) return false;
+            byte site=legacy || preShip ? (byte)0 : reader.ReadByte();
+            if (!(total>=0 && total<float.MaxValue) || site>DestinationLimit(incoming)) return false;
             for (int i=0;i<levels.Length;i++)
                 if (incoming[i]!=0 && (incoming[i]>Limit((Research)i) ||
                     !ValidInventory((Research)i,incoming,total))) return false;
@@ -256,16 +323,20 @@ namespace LittlePlanet.PlanetSystem
             {
                 float ice=reader.ReadSingle(), biomass=reader.ReadSingle();
                 int reward=reader.ReadInt32(), extra=reader.ReadInt32();
-                if (!(ice>=0 && ice<float.MaxValue && biomass>=0 && biomass<float.MaxValue) ||
+                if (!(ice>=0 && ice<=total && biomass>=0 && biomass<float.MaxValue) ||
                     reward<0 || extra<0 || (long)reward+extra>balance) return false;
+                var income=Income(ice,biomass,incoming);
+                if (reward!=income.basic || extra!=income.bonus) return false;
                 Melted=ice;
                 Grown=biomass;
                 BaseReward=reward;
+                ShipReward=income.ship;
                 BonusReward=extra;
             }
-            if (Science!=balance || TotalMelted!=total || !levels.AsSpan().SequenceEqual(incoming)) Revision++;
+            if (Science!=balance || TotalMelted!=total || destination!=site || !levels.AsSpan().SequenceEqual(incoming)) Revision++;
             Science=balance;
             TotalMelted=total;
+            destination=site;
             incoming.CopyTo(levels,0);
             return true;
         }

@@ -10,6 +10,10 @@ namespace LittlePlanet.PlanetSystem
         private Exhibit observing;
         private Quaternion initialGlobe;
         private byte[] observedMap;
+        private TMPro.TMP_Text observationNote;
+        private string PlanetNote => treeOnMap
+            ? "Золотое кольцо отмечает первое дерево. Вращайте планету мышью."
+            : "Двигайте мышью, чтобы повернуть планету.";
         private Vector2 orbit;
 
         private static Exhibit ExhibitAt(Vector3 p)
@@ -51,7 +55,7 @@ namespace LittlePlanet.PlanetSystem
                 target=transform.InverseTransformPoint(view.Globe.position);
                 fov=41;
                 title="Растоплено льда    "+readings[0].text;
-                note="Двигайте мышью, чтобы повернуть планету.";
+                note=PlanetNote;
             }
             else if (observing==Exhibit.Skeleton)
             {
@@ -63,9 +67,10 @@ namespace LittlePlanet.PlanetSystem
             }
             else
             {
-                eye=new Vector3(15.63f,2.73f,8.59f);
-                target=new Vector3(15.45f,4.05f,10.81f);
-                fov=47;
+                // Frame the underside of the bell above the third irrigation bed.
+                eye=new Vector3(15.74f,2.68f,8.22f);
+                target=new Vector3(15.18f,4.15f,9.51f);
+                fov=58;
                 title="Живой фонарь";
                 note="Загляните под лепестки. Там целая россыпь огоньков.";
             }
@@ -78,7 +83,7 @@ namespace LittlePlanet.PlanetSystem
             Paint(observation,new Color(.015f,.045f,.078f,.87f));
             Paint(Box(observation,"Accent",-395,0,4,86),Gold);
             Caption(observation,title,-81,16,574,21,Gold,TMPro.TextAlignmentOptions.Left);
-            Caption(observation,note,-81,-15,574,17,Color.white,TMPro.TextAlignmentOptions.Left);
+            observationNote=Caption(observation,note,-81,-15,574,17,Color.white,TMPro.TextAlignmentOptions.Left);
             Caption(observation,"E / Esc    Назад",284,0,182,17,Ice);
         }
 
@@ -88,6 +93,7 @@ namespace LittlePlanet.PlanetSystem
             if (observing==Exhibit.Planet && observedMap!=link.GlobeMap)
             {
                 observedMap=link.GlobeMap;
+                observationNote.text=PlanetNote;
                 initialGlobe=view.Globe.localRotation;
             }
             if (!Application.isFocused || steam.OverlayActive)

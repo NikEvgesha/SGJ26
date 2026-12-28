@@ -1,0 +1,7 @@
+crew,mode,sea,cap,ramp,one_pct,ice_pct_at_cap,dry_pct_at_cap,heat_m3_per_shift,water_kg_per_shift,thaw_equiv,irrigate_equiv,belt_after_sea,belt_from_start,surface_h_after_sea,same_cycle_after_sea,hypothetical_unrestricted_after_sea
+1,mixed,22,50,28,50,3.79,1.41,556.29,621.54,197.21,329.81,556,578,12.23,755,1981
+1,passes,22,50,28,50,3.79,1.41,731.58,993.7,149.96,206.29,385,407,8.43,,1352
+2,mixed,14,36,22,33,5.29,2.32,1363.74,1788.15,79.19,113.57,215,229,4.66,272,744
+2,passes,14,36,22,33,5.29,2.32,1029.34,1206.2,104.91,168.37,296,310,6.46,,1045
+4,mixed,9,26,17,23,6.92,3.02,2156.56,2739.37,49.21,73.61,140,149,3.01,179,481
+4,passes,9,26,17,23,6.92,3.02,2559.83,3161.79,41.46,63.77,123,132,2.63,,415

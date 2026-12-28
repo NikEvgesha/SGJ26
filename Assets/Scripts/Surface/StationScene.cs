@@ -21,7 +21,7 @@ namespace LittlePlanet.PlanetSystem
         private PlayerView playerView;
         private Vector3 deckEye;
         private RectTransform canvas, page, beacon, deckHeader;
-        private TMP_Text notice, marker, stationCount;
+        private TMP_Text notice, marker, stationCount, deckKeys;
         private const float WalkSpeed=3.65f;
         private float pitch=-10,yaw;
         private float deckCrouch, jumpHeight, jumpSpeed;
@@ -216,7 +216,7 @@ namespace LittlePlanet.PlanetSystem
             stationCount=Caption(status,"",2,-15,360,16,Ice,TextAlignmentOptions.Left);
             var pause=Box(deckHeader,"Crew menu",-224,-46,392,44,Vector2.one);
             Paint(pause,shade);
-            Caption(pause,"G   Гардероб       Tab   Отряд       Esc   Экипаж",0,0,380,17);
+            deckKeys=Caption(pause,"",0,0,380,17);
             footHud=Box(canvas,"On foot",0,0,0,0);
             footHud.anchorMin=Vector2.zero;
             footHud.anchorMax=Vector2.one;
@@ -270,8 +270,9 @@ namespace LittlePlanet.PlanetSystem
             }
             else Caption(page,"Одиночная игра",0,-2,460,17,Ice);
             Choice("Продолжить",0,-90,464,ClearPage,true);
-            Choice("Настройки",link.Leader ? -120 : 0,-154,link.Leader ? 224 : 464,Options);
-            if (link.Leader)
+            bool canSave=link.Leader && !WorldSave.Preview;
+            Choice("Настройки",canSave ? -120 : 0,-154,canSave ? 224 : 464,Options);
+            if (canSave)
                 Choice("Сохранить мир",120,-154,224,()=>{
                     run.SaveWorld();
                     notice.text=run.SaveMessage;
@@ -279,6 +280,13 @@ namespace LittlePlanet.PlanetSystem
             Choice("Завести баг",-120,-236,224,()=>BugReportWindow.Show(canvas,face));
             Choice("В главное меню",120,-236,224,run.Leave);
             notice.text=link.Leader ? run.SaveMessage ?? "Автосохранение после смены и покупок" : "Мир сохраняется у хоста";
+        }
+
+        private void ShowCrewStatus()
+        {
+            string shift=$"Смена   {link.Shift+1:00}   ·   {link.Duration} с";
+            deckKeys.text=link.Aboard ? "E   Выйти       Esc   Экипаж" : "G   Гардероб    Tab   Отряд    Esc   Экипаж";
+            stationCount.text=link.Aboard ? shift : $"Экипаж   {lastCount} / {steam.MaxPlayers}       {shift}";
         }
 
         private void PlaceDeckCamera()
@@ -423,8 +431,7 @@ namespace LittlePlanet.PlanetSystem
             {
                 lastCount=crew.Count;
                 UpdateBalance();
-                string shift=$"Смена   {link.Shift+1:00}   ·   {link.Duration} с";
-                stationCount.text=link.Aboard ? shift : $"Экипаж   {lastCount} / {steam.MaxPlayers}       {shift}";
+                ShowCrewStatus();
             }
             footHud.gameObject.SetActive(page==null && !link.Aboard);
             boarding.gameObject.SetActive(page==null && link.Aboard);
@@ -471,7 +478,11 @@ namespace LittlePlanet.PlanetSystem
             if (mainMenu) MenuUpdate();
             else
             {
-                if (link.Target==Stage.Hub) view.ApplyGlobeMap(link.GlobeMap);
+                if (link.Target==Stage.Hub)
+                {
+                    view.ApplyGlobeMap(link.GlobeMap);
+                    if (boardMap!=link.GlobeMap) UpdateGardenSignal();
+                }
                 Walk();
             }
         }

@@ -216,10 +216,25 @@ namespace LittlePlanet.UI
 
         private void LateUpdate()
         {
-            if (planet.OnSurface) UpdateSurfaceHud();
+            if (planet.OnSurface)
+            {
+                UpdateSurfaceSky();
+                UpdateSurfaceHud();
+            }
             else tabs.Layout((int)planet.Tool,root.rect.width,Time.unscaledDeltaTime);
             int hover=tabs?.Hover ?? -1;
             hint.text=planet.MenuOpen ? "" : hover>=0 ? Help[hover] : Time.unscaledTime<hintUntil ? notice : brushHint ?? "";
+        }
+
+        // Use the active surface camera's own material. The station window and
+        // menu also use EclipseSky but have their own cameras and star fields.
+        internal void UpdateSurfaceSky()
+        {
+            if (sky==null || skybox==null || !planet.OnSurface) return;
+            var radial=(skybox.transform.position-planet.transform.position).normalized;
+            var local=planet.transform.InverseTransformDirection(radial);
+            sky.SetVector("_Horizon",radial);
+            sky.SetVector("_Climate",new Vector4(local.x,local.y,local.z,Mathf.Clamp01(planet.Atmosphere*.01f)));
         }
 
         private void OnCurrency(int value)
