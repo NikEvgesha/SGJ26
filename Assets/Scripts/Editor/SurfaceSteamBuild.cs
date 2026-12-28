@@ -6,17 +6,21 @@ using UnityEngine;
 
 namespace LittlePlanet.Editor
 {
-    // Match the FishInc Steam playtest setup only for local Windows development builds.
     internal sealed class SurfaceSteamBuild : IPostprocessBuildWithReport
     {
         public int callbackOrder => 0;
 
         public void OnPostprocessBuild(BuildReport report)
         {
-            if (report.summary.platform!=BuildTarget.StandaloneWindows64) return;
-            var folder=Path.GetDirectoryName(report.summary.outputPath);
+            var summary=report.summary;
+            if (summary.platform!=BuildTarget.StandaloneWindows64 && summary.platform!=BuildTarget.StandaloneWindows) return;
+            CopyBugReportEndpoint(summary.outputPath);
+
+            // Keep the Steam playtest setup and license handling limited to Windows x64.
+            if (summary.platform!=BuildTarget.StandaloneWindows64) return;
+            var folder=Path.GetDirectoryName(summary.outputPath);
             var appId=Path.Combine(folder,"steam_appid.txt");
-            if ((report.summary.options & BuildOptions.Development)!=0)
+            if ((summary.options & BuildOptions.Development)!=0)
             {
                 if (!File.Exists(appId)) File.WriteAllText(appId,"480\n");
             }
@@ -30,6 +34,20 @@ namespace LittlePlanet.Editor
                 File.Copy(Path.Combine(package.resolvedPath,"LICENSE.md"),Path.Combine(notices.FullName,"LICENSE.md"),true);
                 break;
             }
+        }
+
+        private static void CopyBugReportEndpoint(string outputPath)
+        {
+            const string fileName="BugReportEndpoint.txt";
+            var local=System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local)) return;
+            var source=Path.Combine(local,"TerraMorphing",fileName);
+            if (!File.Exists(source)) return;
+
+            var dataFolder=Path.GetFileNameWithoutExtension(outputPath)+"_Data";
+            var streamingAssets=Path.Combine(Path.GetDirectoryName(outputPath),dataFolder,"StreamingAssets");
+            Directory.CreateDirectory(streamingAssets);
+            File.Copy(source,Path.Combine(streamingAssets,fileName),true);
         }
     }
 }
