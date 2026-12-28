@@ -22,7 +22,7 @@
     },
     {
       "id": "T2",
-      "rev": 2,
+      "rev": 3,
       "created": 1798220618782,
       "creator": "Меломанер",
       "title": "Панель разработчика · менять параметры во время игры",
@@ -31,14 +31,14 @@
       "version": "",
       "due": "",
       "priority": "P0",
-      "body": "В тестовой сборке дать возможность менять скорость игрока, характеристики нагрева и награду за смену. Показать исходные и текущие значения, предусмотреть сброс. Согласовать применение общих параметров через хоста.",
+      "body": "В тестовой сборке дать возможность менять скорость игрока, характеристики нагрева и награду за смену. Показать исходные и текущие значения, предусмотреть сброс. Согласовать применение общих параметров через хоста.\n\nРезультат. Панель F8 в Unity Editor и Development Build, локально на master. Хост меняет скорость, таймер, награду, науку и параметры четырёх инструментов. В хабе доступны улучшения, тестовые сценарии и возврат исходного мира. Автосохранение в эксперименте отключено. Проверены Play Mode, сетевой обмен через тестовый транспорт, исключение панели из обычной компиляции. Для проверки в Steam нужны два клиента одной тестовой версии.",
       "criteria": "Параметры можно изменить и вернуть без перекомпиляции. Видно, какие изменения действуют сразу и какие со следующей смены. Гость не меняет общий баланс самостоятельно. В публичной сборке панель недоступна.",
       "deps": "",
       "stage": "e8d70bef-d802-4718-b534-057dc9106469",
       "assigned": 1798452608639,
       "done": null,
-      "status": "В работе",
-      "updated": 1798452608639,
+      "status": "На проверке",
+      "updated": 1798453422012,
       "started": 1798452608639
     },
     {
@@ -520,6 +520,14 @@
       "id": "T2",
       "text": "Codex начал работу · Assets/Scripts/Surface/DeveloperPanel.cs, Assets/Scripts/Surface/DeveloperPanel.cs.meta, Assets/Scripts/Surface/DeveloperBalance.cs, Assets/Scripts/Surface/DeveloperBalance.cs.meta, Assets/Scripts/Surface/DeveloperBalanceTests.cs, Assets/Scripts/Surface/DeveloperBalanceTests.cs.meta, Assets/Scripts/Surface/CrewResearch.cs, Assets/Scripts/Surface/ClimateSurface.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/ExpeditionLink.cs, Assets/Scripts/Surface/StationScene.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/UI/EclipseHud.cs, Assets/Scripts/Surface/StationBoarding.cs, Assets/Scripts/Surface/StationView.cs, Assets/Scripts/Surface/StationProgress.cs, Assets/Scripts/UI/EclipseSurfaceHud.cs, Assets/Scripts/Surface/ShiftStats.cs, Assets/Scripts/Surface/WorldSave.cs",
       "sid": "8656a115-3200-4c01-aaf9-c4566d54852a"
+    },
+    {
+      "key": "8f26ce34-9a23-4cd0-a627-2a19d51057cc",
+      "at": 1798453422012,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T2",
+      "text": "Изменено · Панель разработчика · менять параметры во время игры · В работе → На проверке"
     }
   ],
   "notes": [
