@@ -162,7 +162,7 @@
     },
     {
       "id": "T9",
-      "rev": 1,
+      "rev": 2,
       "created": 1798450020819,
       "creator": "Евгеша",
       "title": "Перенести исправления кооператива, меток, отчётов и отображения льда и воды",
@@ -171,15 +171,15 @@
       "version": "",
       "due": "",
       "priority": "P2",
-      "body": "Адаптировать подключение во время смены, метки экипажа и челнока, FPS, копирование номера отчёта, вид льда и воды к текущей версии игры.",
-      "criteria": "",
+      "body": "Локально перенесены подключение во время смены, имена экипажа, подсказка входа в хабе, маяк челнока на планете, счётчик FPS (F3), копирование номера отчёта, шейдеры льда и воды. Пройдены тесты Unity для экипажа, площадок и подключения к движущемуся хосту на локальном транспорте. Оба шейдера компилируются.",
+      "criteria": "Проверить с гостем в Steam вход во время смены в пещере, метки, вид льда и границы воды, F3 и копирование принятого отчёта.",
       "deps": "",
       "stage": "",
       "assigned": 1798450020819,
       "started": 1798450020819,
       "done": null,
-      "status": "В работе",
-      "updated": 1798450020819
+      "status": "На проверке",
+      "updated": 1798450401623
     }
   ],
   "sessions": [
@@ -480,6 +480,14 @@
       "id": "T9",
       "text": "Codex начал работу · Assets/Resources/CaveIce.shader, Assets/Resources/IceOcean.shader, Assets/Scripts/FpsCounterText.cs, Assets/Scripts/Surface/BugReports.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/StationCrew.cs, Assets/Scripts/Surface/StationScene.cs, Assets/Scripts/Surface/SurfaceGear.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/UI/BugReportWindow.cs, Assets/Scripts/UI/CrewMarkers.cs, Assets/Scripts/UI/CrewMarkers.cs.meta, Assets/Scripts/UI/EclipseScanner.cs, Assets/Scripts/UI/EclipseSurfaceHud.cs",
       "sid": "c36acb7c-e495-4a1c-a220-52d9b4abe622"
+    },
+    {
+      "key": "3cc22a88-bfc7-4992-a941-77fb9815e95a",
+      "at": 1798450401623,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T9",
+      "text": "Изменено · Перенести исправления кооператива, меток, отчётов и отображения льда и воды · В работе → На проверке"
     }
   ],
   "notes": [
