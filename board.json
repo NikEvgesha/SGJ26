@@ -22,11 +22,11 @@
     },
     {
       "id": "T2",
-      "rev": 1,
+      "rev": 2,
       "created": 1798220618782,
       "creator": "Меломанер",
       "title": "Панель разработчика · менять параметры во время игры",
-      "owner": "",
+      "owner": "Евгеша",
       "area": "Инструменты",
       "version": "",
       "due": "",
@@ -35,10 +35,11 @@
       "criteria": "Параметры можно изменить и вернуть без перекомпиляции. Видно, какие изменения действуют сразу и какие со следующей смены. Гость не меняет общий баланс самостоятельно. В публичной сборке панель недоступна.",
       "deps": "",
       "stage": "e8d70bef-d802-4718-b534-057dc9106469",
-      "assigned": null,
+      "assigned": 1798452608639,
       "done": null,
-      "status": "Бэклог",
-      "updated": 1798220618782
+      "status": "В работе",
+      "updated": 1798452608639,
+      "started": 1798452608639
     },
     {
       "id": "T3",
@@ -470,6 +471,14 @@
       "id": "T9",
       "sid": "c36acb7c-e495-4a1c-a220-52d9b4abe622",
       "text": "Codex освободил · Assets/Resources/CaveIce.shader, Assets/Resources/IceOcean.shader, Assets/Scripts/FpsCounterText.cs, Assets/Scripts/Surface/BugReports.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/StationCrew.cs, Assets/Scripts/Surface/StationScene.cs, Assets/Scripts/Surface/SurfaceGear.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/UI/BugReportWindow.cs, Assets/Scripts/UI/CrewMarkers.cs, Assets/Scripts/UI/CrewMarkers.cs.meta, Assets/Scripts/UI/EclipseScanner.cs, Assets/Scripts/UI/EclipseSurfaceHud.cs"
+    },
+    {
+      "key": "535a2c51-5e6b-4286-93de-142e5ed9230c",
+      "at": 1798452608639,
+      "actor": "Евгеша",
+      "action": "move",
+      "id": "T2",
+      "text": "Перемещение · Бэклог → В работе · Евгеша"
     }
   ],
   "notes": [
