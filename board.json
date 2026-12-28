@@ -288,7 +288,19 @@
       "updated": 1798462107150
     }
   ],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "T2",
+      "actor": "Евгеша",
+      "sid": "17ec69bd-fbfd-4a54-a3dc-b6520280fd1e",
+      "agent": "Codex",
+      "resources": [
+        "Assets/Scripts/Surface/DeveloperPanel.cs"
+      ],
+      "started": 1798462199741,
+      "until": 1798463099741
+    }
+  ],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -868,6 +880,15 @@
       "id": "T14",
       "sid": "f653c850-e0c1-46fd-832b-04227a011385",
       "text": "Codex освободил · Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/LandingSitesTests.cs, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/IceLandingTests.cs, Assets/Scripts/Surface/IceLandingTests.cs.meta"
+    },
+    {
+      "key": "b9aaa178-1c25-46c1-a6bc-a4bb80bddd07",
+      "at": 1798462199741,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T2",
+      "text": "Codex начал работу · Assets/Scripts/Surface/DeveloperPanel.cs",
+      "sid": "17ec69bd-fbfd-4a54-a3dc-b6520280fd1e"
     }
   ],
   "notes": [
