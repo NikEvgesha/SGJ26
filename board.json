@@ -247,7 +247,7 @@
     },
     {
       "id": "T13",
-      "rev": 1,
+      "rev": 2,
       "created": 1798461321337,
       "creator": "Евгеша",
       "title": "Главное меню · вернуть затмение и анимированную звезду",
@@ -256,15 +256,15 @@
       "version": "",
       "due": "",
       "priority": "P2",
-      "body": "Восстановить оформление из 627c8c4 и сохранить актуальные функции меню и режимы запуска.",
+      "body": "Восстановить оформление из 627c8c4 и сохранить актуальные функции меню и режимы запуска.\n\nВернул логотип, орбиту, подсветку планеты и анимированный маркер. Шейдеры применяют оформление только в главном меню. Сохранил актуальные режимы запуска, приглашения и настройки. Проверил в Unity 1600×900 и 1024×768, наведение и переходы по меню с возвратом. Компиляция C# Release и Dev прошла. Подключение к Steam не проверялось.",
       "criteria": "",
       "deps": "",
       "stage": "",
       "assigned": 1798461321337,
       "started": 1798461321337,
       "done": null,
-      "status": "В работе",
-      "updated": 1798461321337
+      "status": "На проверке",
+      "updated": 1798461484704
     }
   ],
   "sessions": [
@@ -813,6 +813,14 @@
       "id": "T13",
       "text": "Codex начал работу · Assets/Scripts/Surface/StationMenu.cs, Assets/Scripts/UI/EclipseGlyph.Home.cs, Assets/Scripts/UI/EclipseGlyph.Home.cs.meta, Assets/Scripts/UI/EclipseGlyph.cs, Assets/Resources/EclipseSky.shader, Assets/Resources/OrbitalGlobe.shader",
       "sid": "1d10a071-0bcb-4c27-8605-e256edfedcc6"
+    },
+    {
+      "key": "85ece304-913e-42e4-91a1-f1a17cecb4f1",
+      "at": 1798461484704,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T13",
+      "text": "Изменено · Главное меню · вернуть затмение и анимированную звезду · В работе → На проверке"
     }
   ],
   "notes": [
