@@ -288,24 +288,7 @@
       "updated": 1798462107150
     }
   ],
-  "sessions": [
-    {
-      "id": "T14",
-      "actor": "Евгеша",
-      "sid": "f653c850-e0c1-46fd-832b-04227a011385",
-      "agent": "Codex",
-      "resources": [
-        "Assets/Scripts/Surface/SurfaceIce.cs",
-        "Assets/Scripts/Surface/SurfaceSession.cs",
-        "Assets/Scripts/Surface/LandingSitesTests.cs",
-        "Assets/Scripts/Surface/IceVolume.cs",
-        "Assets/Scripts/Surface/IceLandingTests.cs",
-        "Assets/Scripts/Surface/IceLandingTests.cs.meta"
-      ],
-      "started": 1798461727482,
-      "until": 1798462627482
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -876,6 +859,15 @@
       "action": "save",
       "id": "T14",
       "text": "Изменено · Высадка · устранить провал под лёд в начале смены · В работе → На проверке"
+    },
+    {
+      "key": "3b4ee084-a0a8-455f-bc8e-0426f2ccfe4d",
+      "at": 1798462112903,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T14",
+      "sid": "f653c850-e0c1-46fd-832b-04227a011385",
+      "text": "Codex освободил · Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/LandingSitesTests.cs, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/IceLandingTests.cs, Assets/Scripts/Surface/IceLandingTests.cs.meta"
     }
   ],
   "notes": [
