@@ -265,6 +265,27 @@
       "done": null,
       "status": "На проверке",
       "updated": 1798461484704
+    },
+    {
+      "id": "T14",
+      "rev": 1,
+      "created": 1798461673336,
+      "creator": "Евгеша",
+      "title": "Высадка · устранить провал под лёд в начале смены",
+      "owner": "Евгеша",
+      "area": "",
+      "version": "",
+      "due": "",
+      "priority": "P1",
+      "body": "Проверить высадку на 4,2 м льда, в том числе в сохранённом мире, сохранить доступ в пещеры.",
+      "criteria": "",
+      "deps": "",
+      "stage": "",
+      "assigned": 1798461673336,
+      "started": 1798461673336,
+      "done": null,
+      "status": "В работе",
+      "updated": 1798461673336
     }
   ],
   "sessions": [],
@@ -813,6 +834,14 @@
       "id": "T13",
       "sid": "1d10a071-0bcb-4c27-8605-e256edfedcc6",
       "text": "Codex освободил · Assets/Scripts/Surface/StationMenu.cs, Assets/Scripts/UI/EclipseGlyph.Home.cs, Assets/Scripts/UI/EclipseGlyph.Home.cs.meta, Assets/Scripts/UI/EclipseGlyph.cs, Assets/Resources/EclipseSky.shader, Assets/Resources/OrbitalGlobe.shader"
+    },
+    {
+      "key": "16359ba7-a401-405b-a14c-729b4f5cb115",
+      "at": 1798461673336,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T14",
+      "text": "Создано · Высадка · устранить провал под лёд в начале смены · Евгеша · В работе · Евгеша"
     }
   ],
   "notes": [
