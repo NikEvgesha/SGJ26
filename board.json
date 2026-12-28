@@ -309,7 +309,25 @@
       "updated": 1798465399920
     }
   ],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "T15",
+      "actor": "Евгеша",
+      "sid": "6d0fb53c-6b66-46bb-964f-4545f95dd83e",
+      "agent": "Codex",
+      "resources": [
+        "Assets/Scripts/Editor/SurfaceSteamBuild.cs",
+        "Assets/Scripts/Surface/BugReports.cs",
+        "Assets/Resources/BugReportEndpoint.txt",
+        "Assets/Resources/BugReportEndpoint.txt.meta",
+        "DocsForCodex/Tasks/015-bug-reports.md",
+        "DocsForCodex/README.md",
+        ".gitignore"
+      ],
+      "started": 1798465417903,
+      "until": 1798466317903
+    }
+  ],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -939,6 +957,15 @@
       "action": "save",
       "id": "T15",
       "text": "Создано · Отправка отчётов · настройка сборок на других компьютерах · Евгеша · В работе · Евгеша"
+    },
+    {
+      "key": "1f009322-dca6-4df0-a6e6-231d005834b2",
+      "at": 1798465417903,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T15",
+      "text": "Codex начал работу · Assets/Scripts/Editor/SurfaceSteamBuild.cs, Assets/Scripts/Surface/BugReports.cs, Assets/Resources/BugReportEndpoint.txt, Assets/Resources/BugReportEndpoint.txt.meta, DocsForCodex/Tasks/015-bug-reports.md, DocsForCodex/README.md, .gitignore",
+      "sid": "6d0fb53c-6b66-46bb-964f-4545f95dd83e"
     }
   ],
   "notes": [
