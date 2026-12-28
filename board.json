@@ -289,7 +289,7 @@
     },
     {
       "id": "T15",
-      "rev": 1,
+      "rev": 2,
       "created": 1798465399920,
       "creator": "Евгеша",
       "title": "Отправка отчётов · настройка сборок на других компьютерах",
@@ -298,15 +298,15 @@
       "version": "",
       "due": "",
       "priority": "P1",
-      "body": "Обеспечить доступность адреса приёмника для сборки на другом компьютере и проверить результат на чистой копии проекта.",
+      "body": "Обеспечить доступность адреса приёмника для сборки на другом компьютере и проверить результат на чистой копии проекта.\n\nДобавлен импорт через Tools → Little Planet → Отчёты → Импортировать адрес. Unity хранит файл в профиле пользователя и включает его в StreamingAssets Windows x64. Инструкция в DocsForCodex/Tasks/015-bug-reports.md. В чистом клоне проверены импорт, защита от неправильного файла, регистрация в BuildPlayerContext и приоритет локального переопределения. Адрес в Git не включён. Полный билд не собирался.",
       "criteria": "",
       "deps": "",
       "stage": "",
       "assigned": 1798465399920,
       "started": 1798465399920,
       "done": null,
-      "status": "В работе",
-      "updated": 1798465399920
+      "status": "На проверке",
+      "updated": 1798465707645
     }
   ],
   "sessions": [
@@ -966,6 +966,14 @@
       "id": "T15",
       "text": "Codex начал работу · Assets/Scripts/Editor/SurfaceSteamBuild.cs, Assets/Scripts/Surface/BugReports.cs, Assets/Resources/BugReportEndpoint.txt, Assets/Resources/BugReportEndpoint.txt.meta, DocsForCodex/Tasks/015-bug-reports.md, DocsForCodex/README.md, .gitignore",
       "sid": "6d0fb53c-6b66-46bb-964f-4545f95dd83e"
+    },
+    {
+      "key": "a854282c-0c63-4bcb-957a-41460fa2ea0b",
+      "at": 1798465707645,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T15",
+      "text": "Изменено · Отправка отчётов · настройка сборок на других компьютерах · В работе → На проверке"
     }
   ],
   "notes": [
