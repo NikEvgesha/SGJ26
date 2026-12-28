@@ -288,19 +288,7 @@
       "updated": 1798462107150
     }
   ],
-  "sessions": [
-    {
-      "id": "T2",
-      "actor": "Евгеша",
-      "sid": "17ec69bd-fbfd-4a54-a3dc-b6520280fd1e",
-      "agent": "Codex",
-      "resources": [
-        "Assets/Scripts/Surface/DeveloperPanel.cs"
-      ],
-      "started": 1798462199741,
-      "until": 1798463099741
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -897,6 +885,15 @@
       "action": "save",
       "id": "T2",
       "text": "Изменено · Панель разработчика · менять параметры во время игры"
+    },
+    {
+      "key": "07ad497c-895f-432a-9db2-63457b882fa8",
+      "at": 1798462365886,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T2",
+      "sid": "17ec69bd-fbfd-4a54-a3dc-b6520280fd1e",
+      "text": "Codex освободил · Assets/Scripts/Surface/DeveloperPanel.cs"
     }
   ],
   "notes": [
