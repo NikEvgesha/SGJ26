@@ -181,6 +181,27 @@
       "done": null,
       "status": "На проверке",
       "updated": 1798450401623
+    },
+    {
+      "id": "T10",
+      "rev": 1,
+      "created": 1798455556248,
+      "creator": "Евгеша",
+      "title": "Снеговики на планете · снежный слой, скатывание и перенос шаров",
+      "owner": "Евгеша",
+      "area": "Планета",
+      "version": "",
+      "due": "",
+      "priority": "P2",
+      "body": "Первый этап. Верхние 20 % покрова — снег, ниже лёд. Катить снежный шар по поверхности, собирать снег по пути, поднимать и переносить шар. Дальше — сборка снеговиков. Приоритет — производительность и синхронизация в кооперативе.",
+      "criteria": "Шар растёт от реально собранного снега. Повторный проход и перенос не дают лишний объём. Сохраняется слой льда. Хост и гости видят тот же след и шары. Нет отдельного меша снега на всю планету, работа локальна.",
+      "deps": "",
+      "stage": "",
+      "assigned": 1798455556248,
+      "started": 1798455556248,
+      "done": null,
+      "status": "В работе",
+      "updated": 1798455556248
     }
   ],
   "sessions": [],
@@ -505,6 +526,14 @@
       "id": "T2",
       "sid": "8656a115-3200-4c01-aaf9-c4566d54852a",
       "text": "Codex освободил · Assets/Scripts/Surface/DeveloperPanel.cs, Assets/Scripts/Surface/DeveloperPanel.cs.meta, Assets/Scripts/Surface/DeveloperBalance.cs, Assets/Scripts/Surface/DeveloperBalance.cs.meta, Assets/Scripts/Surface/DeveloperBalanceTests.cs, Assets/Scripts/Surface/DeveloperBalanceTests.cs.meta, Assets/Scripts/Surface/CrewResearch.cs, Assets/Scripts/Surface/ClimateSurface.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/ExpeditionLink.cs, Assets/Scripts/Surface/StationScene.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/UI/EclipseHud.cs, Assets/Scripts/Surface/StationBoarding.cs, Assets/Scripts/Surface/StationView.cs, Assets/Scripts/Surface/StationProgress.cs, Assets/Scripts/UI/EclipseSurfaceHud.cs, Assets/Scripts/Surface/ShiftStats.cs, Assets/Scripts/Surface/WorldSave.cs"
+    },
+    {
+      "key": "d87effee-ce3e-400c-83c4-55f14fac0f79",
+      "at": 1798455556248,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T10",
+      "text": "Создано · Снеговики на планете · снежный слой, скатывание и перенос шаров · Без исполнителя · В работе · Евгеша"
     }
   ],
   "notes": [
