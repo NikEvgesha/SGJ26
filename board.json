@@ -204,25 +204,7 @@
       "updated": 1798457263274
     }
   ],
-  "sessions": [
-    {
-      "id": "T10",
-      "actor": "Евгеша",
-      "sid": "c74123a8-72c6-4731-9e43-549c343af48a",
-      "agent": "Codex",
-      "resources": [
-        "Assets/Scripts/Surface/Snowballs.cs",
-        "Assets/Scripts/Surface/SnowballStack.cs",
-        "Assets/Scripts/Surface/SnowballTests.cs",
-        "Assets/Scripts/Surface/SurfaceSession.cs",
-        "Assets/Scripts/Surface/SurfaceNetwork.cs",
-        "Assets/Scripts/Surface/PlanetSteamSession.cs",
-        "Assets/Scripts/Surface/SnowballStack.cs.meta"
-      ],
-      "started": 1798456975424,
-      "until": 1798457875424
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -657,6 +639,15 @@
       "action": "save",
       "id": "T10",
       "text": "Изменено · Снеговики на планете · снежный слой, скатывание и перенос шаров"
+    },
+    {
+      "key": "cddcc69f-bd9a-44b5-a6e5-3be652dba640",
+      "at": 1798457269247,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T10",
+      "sid": "c74123a8-72c6-4731-9e43-549c343af48a",
+      "text": "Codex освободил · Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/SnowballStack.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/SurfaceSession.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/SnowballStack.cs.meta"
     }
   ],
   "notes": [
