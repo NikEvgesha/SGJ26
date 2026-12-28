@@ -225,21 +225,7 @@
       "updated": 1798458962211
     }
   ],
-  "sessions": [
-    {
-      "id": "T11",
-      "actor": "Евгеша",
-      "sid": "cd1eced7-9fd6-4d2c-8180-95e4c7d7f682",
-      "agent": "Codex",
-      "resources": [
-        "Assets/Scripts/UI/EclipseHorizonTabs.cs",
-        "Assets/Scripts/UI/EclipseGlyph.cs",
-        "Assets/Scripts/Surface/StationTerminal.cs"
-      ],
-      "started": 1798458675666,
-      "until": 1798459575666
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -708,6 +694,15 @@
       "action": "save",
       "id": "T11",
       "text": "Изменено · Мастерская · вкладки с дугами и анимацией затмения · В работе → На проверке"
+    },
+    {
+      "key": "a06c1755-d3ef-40b1-bdaa-4a345da9a475",
+      "at": 1798458968188,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T11",
+      "sid": "cd1eced7-9fd6-4d2c-8180-95e4c7d7f682",
+      "text": "Codex освободил · Assets/Scripts/UI/EclipseHorizonTabs.cs, Assets/Scripts/UI/EclipseGlyph.cs, Assets/Scripts/Surface/StationTerminal.cs"
     }
   ],
   "notes": [
