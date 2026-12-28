@@ -244,6 +244,27 @@
       "done": null,
       "status": "На проверке",
       "updated": 1798460589160
+    },
+    {
+      "id": "T13",
+      "rev": 1,
+      "created": 1798461321337,
+      "creator": "Евгеша",
+      "title": "Главное меню · вернуть затмение и анимированную звезду",
+      "owner": "Евгеша",
+      "area": "",
+      "version": "",
+      "due": "",
+      "priority": "P2",
+      "body": "Восстановить оформление из 627c8c4 и сохранить актуальные функции меню и режимы запуска.",
+      "criteria": "",
+      "deps": "",
+      "stage": "",
+      "assigned": 1798461321337,
+      "started": 1798461321337,
+      "done": null,
+      "status": "В работе",
+      "updated": 1798461321337
     }
   ],
   "sessions": [],
@@ -758,6 +779,14 @@
       "id": "T12",
       "sid": "e98bc80d-457f-4034-a0cd-8aab03739496",
       "text": "Codex освободил · Assets/Scenes/SampleScene.unity, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/ClimateSurface.cs, Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/LandingSitesTests.cs, Assets/Scripts/Surface/FirstTreeTests.cs, Assets/Scripts/Surface/IceSettlement.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/WorldSave.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/IceDepthTests.cs, Assets/Scripts/Surface/IceDepthTests.cs.meta"
+    },
+    {
+      "key": "8c9ce5c7-4b87-4927-b534-0e9218981dbd",
+      "at": 1798461321337,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T13",
+      "text": "Создано · Главное меню · вернуть затмение и анимированную звезду · Евгеша · В работе · Евгеша"
     }
   ],
   "notes": [
