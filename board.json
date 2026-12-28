@@ -226,7 +226,7 @@
     },
     {
       "id": "T12",
-      "rev": 1,
+      "rev": 2,
       "created": 1798460092013,
       "creator": "Евгеша",
       "title": "Покров 4,2 м · неравномерная сетка льда и 42 см снега",
@@ -235,15 +235,15 @@
       "version": "",
       "due": "",
       "priority": "P2",
-      "body": "Сохранить мелкую сетку у поверхности и грунта, прежнюю толщину снега и проверить производительность плавки.",
+      "body": "Сохранить мелкую сетку у поверхности и грунта, прежнюю толщину снега и проверить производительность плавки.\n\nПокров 4,2 м, включая прежние 42 см снега. 14 слоёв от 15 до 50 см. Обновлены плавка, осыпание, расчёт объёма, обзор с орбиты, загрузка прежних миров с сохранением процента и версия сетевого протокола. В Unity прошли проверка глубины, снега, кооператива на локальном транспорте и переход v5 → v6. При 8 лучах в редакторе среднее время обработки за шаг для горелок 7,56 → 7,74 мс, для термолучей 11,93 → 13,21 мс. В Steam не проверялось. Для выхода из глубокой шахты теперь нужны уступы или склон, высота прыжка без изменений.",
       "criteria": "",
       "deps": "",
       "stage": "",
       "assigned": 1798460092013,
       "started": 1798460092013,
       "done": null,
-      "status": "В работе",
-      "updated": 1798460092013
+      "status": "На проверке",
+      "updated": 1798460589160
     }
   ],
   "sessions": [
@@ -768,6 +768,14 @@
       "id": "T12",
       "text": "Codex начал работу · Assets/Scenes/SampleScene.unity, Assets/Scripts/Surface/IceVolume.cs, Assets/Scripts/Surface/ClimateSurface.cs, Assets/Scripts/Surface/SnowballField.cs, Assets/Scripts/Surface/SnowballTests.cs, Assets/Scripts/Surface/LandingSitesTests.cs, Assets/Scripts/Surface/FirstTreeTests.cs, Assets/Scripts/Surface/IceSettlement.cs, Assets/Scripts/Surface/SurfaceNetwork.cs, Assets/Scripts/Surface/PlanetSteamSession.cs, Assets/Scripts/Surface/WorldSave.cs, Assets/Scripts/Surface/Expedition.cs, Assets/Scripts/Surface/SurfaceIce.cs, Assets/Scripts/Surface/Snowballs.cs, Assets/Scripts/Surface/IceDepthTests.cs, Assets/Scripts/Surface/IceDepthTests.cs.meta",
       "sid": "e98bc80d-457f-4034-a0cd-8aab03739496"
+    },
+    {
+      "key": "55275cf0-1386-4470-a878-1ce5a0d2df75",
+      "at": 1798460589160,
+      "actor": "Евгеша",
+      "action": "save",
+      "id": "T12",
+      "text": "Изменено · Покров 4,2 м · неравномерная сетка льда и 42 см снега · В работе → На проверке"
     }
   ],
   "notes": [
