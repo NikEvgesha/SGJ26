@@ -23,6 +23,12 @@ namespace LittlePlanet.PlanetSystem
         private uint inviteRevision;
         private GameObject launchInvite;
         private Vector2 framedSize;
+        private readonly List<TMP_Text> homeRows=new();
+        private EclipseGlyph menuStar;
+        private float starFrom, starTo, starStartAlpha, starProgress;
+        private static float HomeRowY(int index) => 35-84*index;
+        private static readonly Color Ivory=new(1,.93f,.79f);
+        private static readonly Color Amber=new(1,.76f,.27f);
 
         // The home canvas sits beyond the opaque globe. The same sphere blocks
         // pointer rays. Dialogs move in front of it and keep their full hit area.
@@ -41,25 +47,69 @@ namespace LittlePlanet.PlanetSystem
             var size=canvas.rect.size;
             if (size.y<=0 || size==framedSize) return;
             framedSize=size;
-            float scale=Mathf.Min(1,size.y/760);
-            float left=size.x*.085f;
-            float radius=Mathf.Max(size.y*.61f,size.x*.405f);
-            float limb=left+390*scale;
+            // Work in the same design units as the lettering and orbit graphics.
+            float scale=Mathf.Min(size.y/940,size.x/1040);
+            float left=size.x*.086f;
+            float radius=Mathf.Max(size.y*.88f,size.x*.49f);
+            float limb=left+378*scale;
             float units=2*view.Camera.orthographicSize/size.y;
+            var center=new Vector2(limb+radius-size.x*.5f,-86*scale);
             view.Globe.localScale=Vector3.one*(radius*units);
-            view.Globe.position=new Vector3((limb+radius-size.x*.5f)*units,46*scale*units,40);
+            view.Globe.position=new Vector3(center.x*units,center.y*units,40);
+            view.Camera.GetComponent<Skybox>().material.SetVector("_MenuHorizon",
+                new Vector4(center.x,center.y,radius,scale)/size.y);
             if (mode!=ScreenMode.Home) return;
             page.localScale=Vector3.one*scale;
-            page.anchoredPosition=new Vector2(left+245*scale,0);
+            page.anchoredPosition=new Vector2(left,0);
         }
 
-        private TMP_Text HomeChoice(string label,float y,UnityEngine.Events.UnityAction click,bool primary=false)
+        private void HighlightHome(int selected)
         {
-            // Extend only the background under the limb, keeping captions aligned.
-            var text=Choice(label,42,y,552,click,primary);
-            text.rectTransform.anchoredPosition=new Vector2(-85,0);
-            text.rectTransform.sizeDelta=new Vector2(350,text.rectTransform.sizeDelta.y);
-            return text;
+            for (int i=0;i<homeRows.Count;i++)
+            {
+                var label=homeRows[i];
+                bool active=i==selected;
+                label.color=active ? Amber : Ivory;
+                label.fontStyle=active ? FontStyles.Bold : FontStyles.Normal;
+                label.fontSizeMax=active ? 42 : 36;
+            }
+            float target=HomeRowY(selected);
+            if (target==starTo) return;
+            // A new hover can redirect the star before it reaches the previous row.
+            starFrom=menuStar.rectTransform.anchoredPosition.y;
+            starStartAlpha=menuStar.canvasRenderer.GetAlpha();
+            starTo=target;
+            starProgress=0;
+        }
+
+        private void MoveMenuStar(float deltaTime)
+        {
+            if (starProgress>=1) return;
+            starProgress=Mathf.Min(1,starProgress+deltaTime/.22f);
+            float y=Mathf.SmoothStep(starFrom,starTo,starProgress);
+            menuStar.rectTransform.anchoredPosition=new Vector2(0,y);
+            float dim=Mathf.Lerp(starStartAlpha,.42f,Mathf.Abs(starTo-starFrom)/84);
+            float alpha=starProgress<.5f
+                ? Mathf.SmoothStep(starStartAlpha,dim,starProgress*2)
+                : Mathf.SmoothStep(dim,1,starProgress*2-1);
+            menuStar.canvasRenderer.SetAlpha(alpha);
+        }
+
+        private GameObject HomeChoice(string label,UnityEngine.Events.UnityAction click)
+        {
+            int index=homeRows.Count;
+            var row=Box(page,label,240,HomeRowY(index),568,84);
+            var button=row.gameObject.AddComponent<EclipseButton>();
+            button.targetGraphic=Paint(row,Color.clear,true);
+            button.transition=Selectable.Transition.None;
+            button.navigation=new Navigation {mode=Navigation.Mode.None};
+            button.onClick.AddListener(click);
+            var text=Caption(row,label,-32,0,314,42,Ivory,TextAlignmentOptions.Left);
+            text.enableAutoSizing=true;
+            text.fontSizeMin=20;
+            homeRows.Add(text);
+            button.Hover=over=>{ if (row.gameObject.activeInHierarchy) HighlightHome(over ? index : 0); };
+            return row.gameObject;
         }
 
         private void Home()
@@ -67,28 +117,48 @@ namespace LittlePlanet.PlanetSystem
             ClearPage();
             mode=ScreenMode.Home;
             SetMenuDepth(true);
-            page=Box(canvas,"Main menu",0,0,490,700,new Vector2(0,.5f));
+            page=Box(canvas,"Main menu",0,0,0,0,new Vector2(0,.5f));
             framedSize=Vector2.zero;
             FrameHome();
-            Symbol(page,EclipseGlyph.Shape.Star,-203,232,69,69,Gold);
-            Caption(page,"L I T T L E",47,229,384,24,Ice,TextAlignmentOptions.Left);
-            Caption(page,"PLANET",0,145,490,89,Color.white,TextAlignmentOptions.Left);
-            Symbol(page,EclipseGlyph.Shape.Horizon,-12,71,520,8,Ice);
+            view.Globe.GetComponent<MeshRenderer>().sharedMaterial.SetFloat("_MenuGlobe",1);
+            Symbol(page,EclipseGlyph.Shape.UpperOrbit,0,0,1500,940,Ivory);
+            Symbol(page,EclipseGlyph.Shape.Eclipse,116,309,300,146,Amber);
+            Symbol(page,EclipseGlyph.Shape.Wordmark,174,175,420,180,Ivory);
+            starTo=HomeRowY(0);
+            starProgress=1;
+            menuStar=Box(page,"Menu star",0,starTo,108,108).gameObject.AddComponent<EclipseGlyph>();
+            menuStar.raycastTarget=false;
+            menuStar.shape=EclipseGlyph.Shape.MenuStar;
+            homeRows.Clear();
             HomeChoice(WorldSave.FlightPreview ? "Проверка полётов" : WorldSave.TreePreview ? "Первое дерево" :
-                WorldSave.GardenPreview ? "Живая планета" : WorldSave.ClimatePreview ? "Открытие полюсов" : "Играть",0,Play,true);
-            if (!WorldSave.Preview) HomeChoice("Присоединиться",-72,()=>Browse(false));
-            HomeChoice("Настройки",WorldSave.Preview ? -72 : -144,Options);
-            HomeChoice("Выход",WorldSave.Preview ? -144 : -216,Quit);
-            launchInvite=HomeChoice("Войти по приглашению",-288,()=>{
+                WorldSave.GardenPreview ? "Живая планета" : WorldSave.ClimatePreview ? "Открытие полюсов" : "Играть",Play);
+            if (!WorldSave.Preview) HomeChoice("Присоединиться",()=>Browse(false));
+            HomeChoice("Настройки",Options);
+            HomeChoice("Выход",Quit);
+            launchInvite=HomeChoice("Войти по приглашению",()=>{
                 if (!steam.IsAvailable) notice.text="Для входа нужен Steam";
                 else Join(steam.LaunchLobby);
-            },true).transform.parent.gameObject;
-            launchInvite.SetActive(!WorldSave.Preview && steam.LaunchLobby!=0);
+            });
+            HighlightHome(0);
             string hint=WorldSave.FlightPreview ? $"Без сохранения   ·   {WorldSave.FlightBudget} науки на улучшения" :
                 WorldSave.ClimatePreview ? "Без сохранения   ·   Шесть площадок для высадки" :
                 WorldSave.TreePreview ? "Проверка без сохранения   ·   Инструменты открыты" :
                 PlanetLayout.Active.IsTrial ? $"Тест радиуса   ·   {PlanetLayout.Radius:0} м   ·   Отдельный мир" : "";
-            notice=Caption(page,hint,-20,-344,440,16,Ice,TextAlignmentOptions.Left);
+            notice=Caption(page,hint,184,-298,368,16,new Color(.74f,.79f,.89f),TextAlignmentOptions.Left);
+            notice.enableAutoSizing=true;
+            notice.fontSizeMax=16;
+            notice.fontSizeMin=12;
+            ShowLaunchInvite();
+        }
+
+        private bool HasLaunchInvite => !WorldSave.Preview && steam.LaunchLobby!=0;
+
+        private void ShowLaunchInvite()
+        {
+            bool show=HasLaunchInvite;
+            if (!show && starTo==HomeRowY(homeRows.Count-1)) HighlightHome(0);
+            launchInvite.SetActive(show);
+            notice.rectTransform.anchoredPosition=new Vector2(184,show ? -371 : -298);
         }
 
         private void Play()
@@ -310,10 +380,19 @@ namespace LittlePlanet.PlanetSystem
                 Keyboard.current!=null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 SetMenuDepth(false);
-                BugReportWindow.Show(canvas,face,()=>SetMenuDepth(true));
+                page.gameObject.SetActive(false);
+                BugReportWindow.Show(canvas,face,()=>{
+                    SetMenuDepth(true);
+                    page.gameObject.SetActive(true);
+                    HighlightHome(0);
+                });
                 return;
             }
-            if (mode==ScreenMode.Home) launchInvite.SetActive(!WorldSave.Preview && steam.LaunchLobby!=0);
+            if (mode==ScreenMode.Home)
+            {
+                if (launchInvite.activeSelf!=HasLaunchInvite) ShowLaunchInvite();
+                MoveMenuStar(Time.unscaledDeltaTime);
+            }
             if (steam.InvitationJoinRevision!=inviteRevision)
             {
                 inviteRevision=steam.InvitationJoinRevision;

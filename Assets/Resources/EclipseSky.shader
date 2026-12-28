@@ -15,6 +15,7 @@ Shader "LittlePlanet/EclipseSky"
             CBUFFER_START(UnityPerMaterial)
                 float _Surface;
                 float3 _Horizon;
+                float4 _MenuHorizon;
                 float4 _Climate;
             CBUFFER_END
 
@@ -81,15 +82,36 @@ Shader "LittlePlanet/EclipseSky"
                 return lerp(space,blue,scatter);
             }
 
+            half3 MenuSky(float2 p)
+            {
+                float2 rel=p-_MenuHorizon.xy;
+                float radius=_MenuHorizon.z;
+                float unit=max(_MenuHorizon.w,.00001);
+                float y=348*unit;
+                float2 sunrise=float2(-sqrt(max(0,radius*radius-y*y)),y);
+                float d=length(rel-sunrise*.986)/unit;
+                float edge=abs(length(rel)-radius)/unit;
+                float warmth=exp2(-d*.005);
+                float2 grid=p*16;
+                float3 seed=RandomStar(floor(grid));
+                float2 delta=(frac(grid)-.16-seed.xy*.68)*65;
+                float star=exp2(-dot(delta,delta)*1.6)*pow(seed.z,9);
+                half3 sky=half3(.0006,.001,.004)+star*half3(.14,.2,.3);
+                sky+=half3(1,.21,.045)*warmth*(.14*exp2(-edge*.021)+.83*exp2(-edge*.17));
+                sky+=half3(1,.29,.05)*exp2(-max(d-41,0)*.042);
+                sky+=half3(1,.76,.35)*(1-smoothstep(42,44,d));
+                return sky;
+            }
+
             half4 Frag(Varyings i) : SV_Target
             {
                 float2 screen = i.proj.xy / i.proj.w;
                 float2 p = (screen - 0.5) * float2(_ScaledScreenParams.x/_ScaledScreenParams.y,1);
                 if (_Surface>2.5) return half4(cabinSky(normalize(i.ray)),1);
+                if (_Surface>1.5) return half4(MenuSky(p),1);
                 if (_Surface > 0)
                 {
-                    bool menu=_Surface>1.5;
-                    float3 d=normalize(menu ? float3(p,1.1) : i.ray);
+                    float3 d=normalize(i.ray);
                     float3 cell=d*56;
                     float3 seed=RandomStar(floor(cell.xy));
                     float dist=length(frac(cell)-(.18+seed*.64));
@@ -98,7 +120,6 @@ Shader "LittlePlanet/EclipseSky"
                     float nebula=pow(saturate(1-abs(dot(d,normalize(float3(.45,.65,-.3))))),8);
                     half3 sky=half3(.002,.005,.014)+nebula*half3(.01,.024,.044);
                     sky+=half3(.57,.8,1)*star;
-                    if (menu) return half4(sky,1);
                     sky=TemperateSky(d,sky,sun);
                     // Reserve headroom for the disk above the bright horizon.
                     half halo=exp2(-sun*12)*.62;

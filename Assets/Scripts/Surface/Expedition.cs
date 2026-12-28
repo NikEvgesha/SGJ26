@@ -7,7 +7,7 @@ namespace LittlePlanet.PlanetSystem
 {
     // One session owns the Steam callbacks for the whole trip, including scene loads.
     [DefaultExecutionOrder(-80)]
-    internal sealed class Expedition : MonoBehaviour
+    internal sealed partial class Expedition : MonoBehaviour
     {
         internal static Expedition Current { get; private set; }
         internal PlanetSteamSession Steam { get; private set; }
@@ -36,6 +36,7 @@ namespace LittlePlanet.PlanetSystem
         private double previousFrame;
 #endif
         private byte[] world;
+        private bool legacyDepth;
         private bool ownsWorld;
         internal WorldSave PendingWorld { get; set; }
         internal string SaveMessage { get; private set; }
@@ -62,6 +63,10 @@ namespace LittlePlanet.PlanetSystem
             run.seconds=Mathf.Clamp(duration,1,86400);
             run.Link.Duration=run.seconds;
             root.AddComponent<BugReports>();
+            FpsCounterText.CreateOverlay(root.transform);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            root.AddComponent<DeveloperPanel>();
+#endif
             return run;
         }
 
@@ -98,7 +103,12 @@ namespace LittlePlanet.PlanetSystem
             if (Loading) return;
             var target=Link.Target;
             string scene=SceneFor(target);
-            if (SceneManager.GetActiveScene().name==scene)
+            bool sameScene=SceneManager.GetActiveScene().name==scene;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (loadedEpoch!=Link.TestEpoch && target!=Stage.Menu) sameScene=false;
+            loadedEpoch=Link.TestEpoch;
+#endif
+            if (sameScene)
             {
                 if (session!=null && target!=Stage.Menu) session.Present(target);
                 return;
@@ -108,11 +118,16 @@ namespace LittlePlanet.PlanetSystem
                 session=null;
                 surface=null;
                 ownsWorld=false;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                checkpoint=null;
+                testClimate=null;
+#endif
                 ThirdPerson=false;
                 preferredTool=null;
                 duoWater=false;
                 WaterAnnounced=false;
                 world=null;
+                legacyDepth=false;
                 Link.Duration=seconds;
             }
             else if (SceneManager.GetActiveScene().name=="MainMenu")
@@ -127,6 +142,7 @@ namespace LittlePlanet.PlanetSystem
                     if (WorldSave.TreePreview) SelectTool(FieldTool.Water);
                     if (WorldSave.ClimatePreview) SelectTool(FieldTool.Duo);
                     world=PendingWorld.Ice;
+                    legacyDepth=PendingWorld.LegacyDepth && world!=null;
                     // Older saves can cross the new threshold on load.
                     WaterAnnounced=Link.Lab.HasScanner;
                     SaveMessage=WorldSave.FlightPreview ? "Проверка полётов   ·   Мир не сохраняется" :
@@ -163,6 +179,9 @@ namespace LittlePlanet.PlanetSystem
 
         internal void SaveWorld()
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Link.Lab.Tuning.Active) return;
+#endif
             if (WorldSave.Preview || !ownsWorld || !Link.Leader || Link.Target is not (Stage.Hub or Stage.End)) return;
             try
             {
@@ -198,6 +217,13 @@ namespace LittlePlanet.PlanetSystem
         {
             surface=planet;
             session=surfaceSession;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (testClimate.HasValue)
+            {
+                PrepareTestSurface(planet);
+                return;
+            }
+#endif
             if (Link.Leader && world!=null)
             {
                 using var stream=new MemoryStream(world,false);
@@ -209,6 +235,14 @@ namespace LittlePlanet.PlanetSystem
                 volume.OpenLatitudes(Link.Lab.Level(Research.Poles)>0);
                 volume.Removed=r.ReadDouble();
                 while (stream.Position<stream.Length) volume.ReadBlock(r,true);
+                if (legacyDepth)
+                {
+                    // Preserve historical melt percentage without crediting a new shift.
+                    volume.UpgradeDepth();
+                    Link.Lab.RestoreVolume((float)volume.Removed);
+                    SaveIce();
+                    legacyDepth=false;
+                }
                 // Density data can be streamed immediately. Restore meshes in
                 // small slices while the crew is still aboard the station.
                 session.Restoring=true;
@@ -216,7 +250,7 @@ namespace LittlePlanet.PlanetSystem
                 // The orbital snapshot in a pre-rebalance save may still show
                 // exposed soil at sites that now have water. Rebuild from the
                 // restored density fields before guests receive the map.
-                if (Link.Progress.HasWater && !Link.Lab.HasScanner)
+                if (Link.GlobeMap==null || Link.Progress.HasWater && !Link.Lab.HasScanner)
                     Link.GlobeMap=volume.CaptureGlobe();
             }
         }

@@ -7,7 +7,7 @@ namespace LittlePlanet.PlanetSystem
     // One local checkpoint per authored layout. Never apply old block IDs to edited terrain.
     internal sealed class WorldSave
     {
-        const int Version=5; // v5 adds climate, drones and two polar destinations.
+        const int Version=6; // v6 keeps the same samples but changes their radial spacing.
         // Development previews never read or overwrite a player slot.
         internal const int FlightBudget=1200;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -40,11 +40,15 @@ namespace LittlePlanet.PlanetSystem
         internal PlanetProgress Progress;
         internal readonly CrewResearch Lab;
         internal byte[] Ice, Globe;
+        internal bool LegacyDepth;
 
         internal WorldSave(CrewResearch lab=null) => Lab=lab ?? new CrewResearch();
 
         internal static void Store(ExpeditionLink link,byte[] ice)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (link.Lab.Tuning.Active) return;
+#endif
             if (Preview || !link.Leader || link.Target is not (Stage.Hub or Stage.End)) return;
             Directory.CreateDirectory(Folder);
             string file=Slot, temp=file+".tmp";
@@ -108,7 +112,7 @@ namespace LittlePlanet.PlanetSystem
                 int version=r.ReadInt32();
                 if (version<1 || version>Version || r.ReadString()!=PlanetLayout.Active.Revision)
                     throw new InvalidDataException();
-                var save=new WorldSave { Shift=r.ReadInt32(), Duration=r.ReadInt32() };
+                var save=new WorldSave { LegacyDepth=version<6, Shift=r.ReadInt32(), Duration=r.ReadInt32() };
                 if (save.Shift<0 || save.Shift==int.MaxValue || save.Duration<1 || save.Duration>86400 ||
                     !PlanetProgress.Read(r,out save.Progress,version<5) ||
                     !save.Lab.Read(r,false,legacy:version==1,preShip:version<4,preClimate:version<5))

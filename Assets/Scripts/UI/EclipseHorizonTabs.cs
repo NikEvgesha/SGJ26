@@ -11,7 +11,10 @@ namespace LittlePlanet.UI
         {
             private readonly RectTransform toolbar,horizon;
             private readonly bool iconsOnly;
-            private float ButtonCentre => iconsOnly ? 41 : 15;
+            private readonly Color? workshopAccent;
+            private bool Workshop => workshopAccent.HasValue;
+            private float ButtonCentre => Workshop ? 7 : iconsOnly ? 41 : 15;
+            private int selected=-1;
             private float width;
             private int hover=-1;
             internal int Hover => hover;
@@ -23,18 +26,27 @@ namespace LittlePlanet.UI
             private const float SetSeconds=.32f, RiseSeconds=.22f, HiddenSeconds=.04f;
             // The entire 42-unit halo must pass below the line before we change orbits.
             private const float BelowHorizon=.5f;
-            private readonly RectTransform[] tools = new RectTransform[3];
-            private readonly EclipseGlyph[] rings = new EclipseGlyph[3];
-            private readonly CanvasGroup[] groups = new CanvasGroup[3];
+            private readonly RectTransform[] tools;
+            private readonly EclipseGlyph[] rings,symbols;
+            private readonly TMP_Text[] labels;
+            private readonly CanvasGroup[] groups;
 
             internal HorizonTabs(RectTransform bar,TMP_FontAsset face,string[] titles,Shape[] icons,System.Action<int> select,
-                bool iconsOnly=false)
+                bool iconsOnly=false,Color? workshopAccent=null)
             {
                 this.iconsOnly=iconsOnly;
+                this.workshopAccent=workshopAccent;
+                tools=new RectTransform[titles.Length];
+                rings=new EclipseGlyph[titles.Length];
+                symbols=new EclipseGlyph[titles.Length];
+                labels=new TMP_Text[titles.Length];
+                groups=new CanvasGroup[titles.Length];
                 toolbar=bar;
                 horizon=Glyph(toolbar,Shape.Horizon,0,0,1920,10,Halo).rectTransform;
-                highlight=HorizonEffect(Shape.Glow,above:false,670,176,Halo);
-                for (int i=0;i<3;i++) MakeTool(i,titles[i],icons[i],face,select);
+                highlight=HorizonEffect(Shape.Glow,above:false,670,176,
+                    Workshop ? Color.Lerp(workshopAccent.Value,Color.white,.32f) : Halo);
+                if (Workshop) highlight.rectTransform.localScale=new Vector3(.53f,.56f,1);
+                for (int i=0;i<tools.Length;i++) MakeTool(i,titles[i],icons[i],face,select);
                 glint=HorizonEffect(Shape.Glint,above:true,270,270,Color.white).rectTransform;
             }
 
@@ -57,14 +69,17 @@ namespace LittlePlanet.UI
                 var button=ButtonAt(r,()=>select(i));
                 button.Hover=over=>hover=over ? i : hover==i ? -1 : hover;
                 rings[i]=Glyph(r,Shape.Ring,0,-ButtonCentre,125,115,Color.white);
-                Glyph(r,icon,0,33-ButtonCentre,60,60,Color.white);
+                var symbol=symbols[i]=Glyph(r,icon,0,(Workshop ? 18 : 33)-ButtonCentre,60,60,Color.white);
+                if (Workshop) symbol.rectTransform.localScale=Vector3.one*.53f;
                 if (iconsOnly) return;
-                var label=Draw<TextMeshProUGUI>(Rect(r,"Label",Middle,0,-57,320,40),Color.white);
+                var label=labels[i]=Draw<TextMeshProUGUI>(Rect(r,"Label",Middle,0,
+                    Workshop ? -22-ButtonCentre : -57,Workshop ? 174 : 320,40),Color.white);
                 if (face!=null) label.font=face;
-                label.fontSize=24;
-                label.characterSpacing=6;
+                label.fontSize=Workshop ? 20 : 24;
+                label.characterSpacing=Workshop ? 1 : 6;
+                label.textWrappingMode=TextWrappingModes.NoWrap;
                 label.alignment=TextAlignmentOptions.Center;
-                label.text=$"{i+1}   {title}";
+                label.text=Workshop ? title : $"{i+1}   {title}";
             }
 
             internal void Layout(int active,float w,float dt,bool snap=false)
@@ -73,20 +88,30 @@ namespace LittlePlanet.UI
                 if (resized)
                 {
                     width=w;
-                    float spread=Mathf.Min(440,w*0.285f);
+                    float spread=Workshop ? w/(tools.Length+1) : Mathf.Min(440,w*0.285f);
                     toolbar.sizeDelta=new Vector2(w,1);
                     horizon.sizeDelta=new(w,10);
-                    for (int i=0;i<3;i++)
+                    for (int i=0;i<tools.Length;i++)
                     {
-                        tools[i].anchoredPosition=new((i-1)*spread,ButtonCentre);
-                        tools[i].sizeDelta=new(Mathf.Min(320,spread-4),iconsOnly ? 116 : 176);
+                        tools[i].anchoredPosition=new((i-(tools.Length-1)*.5f)*spread,ButtonCentre);
+                        tools[i].sizeDelta=new(Mathf.Min(320,spread-4),Workshop ? 92 : iconsOnly ? 116 : 176);
                     }
                 }
 
+                if (Workshop && selected!=active)
+                {
+                    selected=active;
+                    for (int i=0;i<tools.Length;i++)
+                    {
+                        var tint=i==active ? workshopAccent.Value : Halo;
+                        symbols[i].color=tint;
+                        if (labels[i]!=null) labels[i].color=tint;
+                    }
+                }
                 bool moving=snap || departing || active!=glintTool || phaseTime<RiseSeconds;
                 if (moving) AdvanceGlint(active,dt,snap);
                 float t=snap ? 1 : 1-Mathf.Exp(-16*dt);
-                for (int i=0;i<3;i++)
+                for (int i=0;i<tools.Length;i++)
                 {
                     bool on=i==active || (departing && i==glintTool);
                     float k=on ? 1 : i==hover ? 0.84f : 0.44f;
@@ -94,8 +119,12 @@ namespace LittlePlanet.UI
                     float a=Mathf.Lerp(arc.color.a,k,t);
                     if (Mathf.Abs(a-k)<.003f) a=k;
                     if (arc.color.a==a && !snap) continue;
-                    arc.color=new Color(1,1,1,a);
-                    arc.rectTransform.sizeDelta=new Vector2(Mathf.Lerp(iconsOnly ? 96 : 70,2*EclipseGlyph.RingRadius,a),115);
+                    var stroke=Workshop ? Color.Lerp(Halo,workshopAccent.Value,a) : Color.white;
+                    stroke.a=a;
+                    arc.color=stroke;
+                    float diameter=Workshop ? Mathf.Lerp(57,98,a) :
+                        Mathf.Lerp(iconsOnly ? 96 : 70,2*EclipseGlyph.RingRadius,a);
+                    arc.rectTransform.sizeDelta=new Vector2(diameter,115);
                     groups[i].alpha=0.68f+0.32f*a;
                 }
                 if (!moving && !resized) return;

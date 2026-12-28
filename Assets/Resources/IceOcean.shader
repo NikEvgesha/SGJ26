@@ -7,7 +7,10 @@ Shader "LittlePlanet/IceOcean"
         {
             Tags { "LightMode"="UniversalForwardOnly" }
             ZWrite On
-            Cull Back
+            // Clamp the depth at the near plane. Clipping here leaves a dry gap
+            // across the view when the camera is just millimetres above water.
+            ZClip Off
+            Cull Off
 
             HLSLPROGRAM
             #pragma vertex Vert
@@ -37,7 +40,7 @@ Shader "LittlePlanet/IceOcean"
                 return o;
             }
 
-            half4 Frag(Varyings i) : SV_Target
+            half4 Frag(Varyings i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 // A levelled plateau can coincide with the water sphere.
                 clip(i.depth - .00001);
@@ -51,6 +54,14 @@ Shader "LittlePlanet/IceOcean"
                 float3 normal = TransformObjectToWorldNormal(normalize(p) + wave * 0.064);
                 float3 view = GetWorldSpaceNormalizeViewDir(i.world);
                 Light sun = GetMainLight();
+                // In a flooded tunnel we can be looking up through the surface.
+                // Light the underside from above, with a deeper blue at grazing angles.
+                if (!IS_FRONT_VFACE(face, true, false))
+                {
+                    half facing=saturate(dot(-normal,view));
+                    half3 underside=lerp(half3(.012,.13,.24),half3(.075,.52,.62),sqrt(facing));
+                    return half4(underside*(.84+.13*crest+.19*saturate(dot(normal,sun.direction))),1);
+                }
                 half shine = pow(saturate(dot(normal, normalize(view + sun.direction))), 150);
                 half fresnel = pow(1 - saturate(dot(normal, view)), 3);
 

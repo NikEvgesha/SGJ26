@@ -25,7 +25,8 @@ namespace LittlePlanet.PlanetSystem
         private const float WalkSpeed=3.65f;
         private float pitch=-10,yaw;
         private float deckCrouch, jumpHeight, jumpSpeed;
-        private int lastCount, lastRange=-1;
+        private int lastCount;
+        private CrewMarkers crewMarkers;
         private bool focused;
         private static readonly Color Ice=new(.67f,.85f,.96f);
         private static readonly Color Gold=new(1,.79f,.50f);
@@ -106,7 +107,7 @@ namespace LittlePlanet.PlanetSystem
             view.UpdateDoors(club,1);
             UpdateRoomLabels();
             focused=false;
-            lastCount=lastRange=lastSeats=lastTotal=-1;
+            lastCount=lastSeats=lastTotal=-1;
             ClearPage();
             boarding.gameObject.SetActive(false);
             footHud.gameObject.SetActive(true);
@@ -221,6 +222,7 @@ namespace LittlePlanet.PlanetSystem
             footHud.anchorMin=Vector2.zero;
             footHud.anchorMax=Vector2.one;
             Symbol(footHud,EclipseGlyph.Shape.Dot,0,0,32,32,Color.white);
+            crewMarkers=new CrewMarkers(footHud,face,steam);
             beacon=Box(footHud,"Beacon",0,0,365,43);
             Paint(beacon,new Color(.018f,.05f,.09f,.89f));
             marker=Caption(beacon,"",0,0,361,17,Gold);
@@ -271,6 +273,9 @@ namespace LittlePlanet.PlanetSystem
             else Caption(page,"Одиночная игра",0,-2,460,17,Ice);
             Choice("Продолжить",0,-90,464,ClearPage,true);
             bool canSave=link.Leader && !WorldSave.Preview;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            canSave &= !link.Lab.Tuning.Active;
+#endif
             Choice("Настройки",canSave ? -120 : 0,-154,canSave ? 224 : 464,Options);
             if (canSave)
                 Choice("Сохранить мир",120,-154,224,()=>{
@@ -303,6 +308,12 @@ namespace LittlePlanet.PlanetSystem
             return i;
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal bool CanOpenDeveloperPanel => !mainMenu && !terminalActive && !link.Aboard && page==null &&
+            dresser==null && active==null && observation==null && crew!=null;
+        internal TMP_FontAsset DeveloperFont => face;
+#endif
+
         private void Walk()
         {
             if (link.Target!=Stage.Hub) return;
@@ -311,6 +322,14 @@ namespace LittlePlanet.PlanetSystem
                 crew.Tick(deckEye,yaw,deckCrouch);
                 return;
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (DeveloperPanel.Blocked)
+            {
+                focused=false;
+                crew.Tick(deckEye,yaw,deckCrouch);
+                return;
+            }
+#endif
             var keys=Keyboard.current;
             club.Tick(Time.unscaledDeltaTime);
             view.UpdateDoors(club,Time.unscaledDeltaTime);
@@ -415,6 +434,9 @@ namespace LittlePlanet.PlanetSystem
                 var move=new Vector3(input.Move.x,0,input.Move.y);
                 var step=Quaternion.Euler(0,yaw,0)*move*(WalkSpeed*FpsInput.Speed(input.Sprint,deckCrouch,link.Lab.SprintFactor)*dt);
                 var p=deckEye;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                step*=link.Lab.Tuning.Factor(DeveloperBalance.Speed);
+#endif
                 int slices=Mathf.Max(1,Mathf.CeilToInt(step.magnitude/.14f));
                 step/=slices;
                 for (int i=0;i<slices;i++)
@@ -442,32 +464,17 @@ namespace LittlePlanet.PlanetSystem
                 return;
             }
             bool kiosk=StationView.AtTerminal(deckEye);
-            var target=StationView.Hatch;
+            crewMarkers.Draw(view.Camera,crew.Suits);
             int nearby=NearbyActivity();
             string exhibit=ExhibitHint(ExhibitAt(deckEye));
             bool close=nearby>=0 || AtWardrobe(deckEye) || kiosk || StationView.AtHatch(deckEye) || exhibit!=null;
-            var point=view.Camera.WorldToViewportPoint(target);
-            bool visible=deckEye.x> -6.35f && deckEye.z<6.4f && point.z>0 && point.x>.03f && point.x<.97f && point.y>0 && point.y<1;
-            beacon.gameObject.SetActive(visible || close);
+            beacon.gameObject.SetActive(close);
             if (close)
             {
                 beacon.sizeDelta=new Vector2(365,43);
                 beacon.anchoredPosition=new Vector2(0,100-canvas.rect.height*.5f);
-                lastRange=-1;
                 marker.text=AtWardrobe(deckEye) ? "E     Открыть гардероб" : nearby>=0 ? GameHint(nearby) :
                     kiosk ? "E     Открыть улучшения" : exhibit ?? "E     Войти в челнок";
-            }
-            else if (visible)
-            {
-                beacon.sizeDelta=new Vector2(212,41);
-                beacon.anchoredPosition=new Vector2(Mathf.Clamp((point.x-.5f)*canvas.rect.width,
-                    180-canvas.rect.width*.5f,canvas.rect.width*.5f-180),Mathf.Min(canvas.rect.height*.5f-93,(point.y-.5f)*canvas.rect.height+124));
-                int range=Mathf.Max(1,Mathf.RoundToInt(Vector3.Distance(target,deckEye)));
-                if (lastRange!=range)
-                {
-                    lastRange=range;
-                    marker.text=$"Челнок    ·    {range} м";
-                }
             }
         }
 

@@ -52,7 +52,7 @@ namespace LittlePlanet.PlanetSystem
 
     // Only expose peers that have loaded this visit to the networked scene.
     // A snapshot sent before the guest has subscribed would otherwise be lost.
-    internal sealed class ExpeditionLink : ISurfaceLink, IDisposable
+    internal sealed partial class ExpeditionLink : ISurfaceLink, IDisposable
     {
         private const byte State=80, Loaded=81, Return=82, Data=83, Board=84, Globe=85, Purchase=86,
             Ice=87, Landed=88;
@@ -183,6 +183,9 @@ namespace LittlePlanet.PlanetSystem
             sentGlobe.Clear();
             if (where==Stage.Menu)
             {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                TestEpoch=0;
+#endif
                 Progress=default;
                 Lab=new CrewResearch();
             }
@@ -413,6 +416,9 @@ namespace LittlePlanet.PlanetSystem
                 w.Write((byte)PlayerCount);
                 if (Target==Stage.Planet) { w.Write(Running); w.Write(course); }
                 if (Target==Stage.Hub) w.Write((byte)Purchases);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                Lab.Tuning.Write(w,TestEpoch);
+#endif
                 Lab.Write(w,Target==Stage.End);
                 if (Target is Stage.Planet or Stage.End) Stats.Write(w);
                 if (Target!=Stage.Menu) Progress.Write(w);
@@ -465,6 +471,12 @@ namespace LittlePlanet.PlanetSystem
                     if ((purchases&~(HubPurchase.Upgrade|HubPurchase.Lance|HubPurchase.Scanner|
                         HubPurchase.Water|HubPurchase.Duo))!=0) return;
                 }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                passengerBytes-=DeveloperBalance.Bytes;
+                if (passengerBytes<0) return;
+                var tuning=DeveloperBalance.Read(r,out uint epoch);
+                if (tuning==null || epoch>serial) return;
+#endif
                 int rows=0;
                 if (stage is Stage.Planet or Stage.End)
                 {
@@ -476,7 +488,17 @@ namespace LittlePlanet.PlanetSystem
                     players<1 || players>PlanetSteamSession.PlayerLimit || votes>players ||
                     passengerBytes<0 || passengerBytes%8!=0 || passengerBytes>players*8 ||
                     (stage!=Stage.Hub && passengerBytes!=0) || !(time>=0 && time<=duration)) return;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                var previousTuning=Lab.Tuning;
+                Lab.SetTuning(tuning);
+                if (!Lab.Read(r,stage==Stage.End))
+                {
+                    Lab.SetTuning(previousTuning);
+                    return;
+                }
+#else
                 if (!Lab.Read(r,stage==Stage.End)) return;
+#endif
                 if (route!=0 && (!running || Lab.Level(Research.Transfer)==0 ||
                     route!=byte.MaxValue && (route>OpenSites || route==LandingIndex+1))) return;
                 ShiftStats stats=null;
@@ -496,6 +518,9 @@ namespace LittlePlanet.PlanetSystem
                 Duration=duration;
                 reportedVotes=votes;
                 reportedPlayers=players;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                TestEpoch=epoch;
+#endif
                 Running=running;
                 course=route;
                 passengers.Clear();

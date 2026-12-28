@@ -18,9 +18,10 @@ namespace LittlePlanet.PlanetSystem
         internal bool InFlight => inBay || hud!=null && hud.InFlight;
         private bool inBay;
         private float bayStart;
-        internal bool Ready => net != null && net.Ready && run.Link.Running;
+        internal bool Ready => net != null && net.Ready && net.CrewReady && run.Link.Running;
         internal int CrewSize => 1+(net?.Others.Count ?? 0);
         internal IEnumerable<ulong> Crew => net.Others.Keys;
+        internal bool UsingBall => net?.LocalBall!=null;
         internal bool CanHeat { get; private set; }
         internal bool Firing { get; private set; }
         internal FieldTool ActiveTool => pose.tool;
@@ -45,6 +46,7 @@ namespace LittlePlanet.PlanetSystem
         private SurfaceGear torch;
         private PlayerView playerView;
         private readonly Dictionary<ulong,SurfaceGear> crew=new();
+        internal Dictionary<ulong,SurfaceGear> Suits => crew;
         private readonly List<ulong> departed=new();
         private readonly List<GameObject> surfaceRoots=new();
         private StationScene station;
@@ -142,11 +144,14 @@ namespace LittlePlanet.PlanetSystem
                 station.Transit(t,true);
                 if (t>=1) inBay=false;
             }
-            if (hud!=null && hud.InFlight) hud.TickFlight(run.Link,net.Ready && !net.Relocating && !Restoring);
+            if (hud!=null && hud.InFlight) hud.TickFlight(run.Link,net.Ready && !net.Relocating &&
+                !Restoring && (!run.Link.Running || net.CrewReady));
         }
 
         private void BeginShift()
         {
+            // The planet is active again. Restore support before placing the crew and shuttle.
+            planet.Ice.Volume.RestoreColliders();
             run.Link.Lab.Begin(planet);
             planet.SetAtmosphere(run.Link.Progress.Atmosphere);
             if (hud!=null) hud.BeginShift();
@@ -158,7 +163,7 @@ namespace LittlePlanet.PlanetSystem
             lastHint=null;
             landmarks??=new SurfaceLandmarks(planet);
             landmarks.MoveTo(run.Link.LandingIndex);
-            PadRequested=false;
+            PadRequested=true;
             trialGoal=Vector3.zero;
             TrialMetres=0;
             TrialArrival=-1;
@@ -170,13 +175,35 @@ namespace LittlePlanet.PlanetSystem
             run.Arrive(Stage.Planet);
         }
 
-        private void Land(Vector3 up)
+        private void Land(Vector3 up,SurfacePose? host=null)
         {
+            if (host.HasValue) up=host.Value.up;
             heading=Vector3.ProjectOnPlane(planet.Sites.Look(planet.LandingIndex),up).normalized;
             if (heading.sqrMagnitude<.1f) heading=Vector3.Cross(Vector3.up,up).normalized;
             if (heading.sqrMagnitude<.1f) heading=Vector3.forward;
-            up=LandingSites.Slot(up,heading,Steam.SpawnSlot,planet.Radius);
-            heading=Vector3.ProjectOnPlane(heading,up).normalized;
+            bool besideHost=false;
+            if (host.HasValue)
+            {
+                const int slots=PlanetSteamSession.PlayerLimit-1;
+                int first=Mathf.Max(0,Steam.SpawnSlot-1);
+                var center=up;
+                // Try the assigned slot first, then the other sides of a tunnel.
+                for (int i=0;i<slots;i++)
+                {
+                    var candidate=LandingSites.Slot(center,heading,1+(first+i)%slots,planet.Radius);
+                    if (i==0) up=candidate;
+                    if (!planet.Ice.TryLandBeside(host.Value,candidate,out height)) continue;
+                    up=candidate;
+                    besideHost=true;
+                    break;
+                }
+                heading=Vector3.ProjectOnPlane(center,up).normalized;
+            }
+            else
+            {
+                up=LandingSites.Slot(up,heading,Steam.SpawnSlot,planet.Radius);
+                heading=Vector3.ProjectOnPlane(heading,up).normalized;
+            }
             measuring=PlanetLayout.Active.IsTrial;
             if (measuring && trialGoal==Vector3.zero) trialGoal=TrialDestination();
             pose.up=up;
@@ -184,7 +211,13 @@ namespace LittlePlanet.PlanetSystem
             // The basic burner's 2.15 m reach needs at least 24° towards the ice.
             pitch=pose.tool==FieldTool.Burner ? 31 : 19;
             falling=0;
-            height=planet.Ice.Ground(up);
+            if (!besideHost) height=planet.Ice.Ground(up);
+            if (host.HasValue)
+            {
+                var toward=host.Value.Eye-up*(height+PlanetIce.EyeHeight);
+                pitch=Mathf.Clamp(Vector3.Angle(toward,up)-90,-65,65);
+                PlayLog.Event($"joined live shift hostDistance={toward.magnitude:0.0} sameLevel={besideHost}");
+            }
             // Frame the bundled example at landing. Regular expeditions retain their heading.
             if (WorldSave.TreePreview && planet.Ice.Volume.TryGetTree(out var root))
             {
@@ -240,6 +273,9 @@ namespace LittlePlanet.PlanetSystem
             if (crouch || pose.crouch==0 || planet.Ice.CanStand(old,height))
                 pose.crouch=FpsInput.Stance(pose.crouch,crouch,dt);
             float speed=FpsInput.Speed(sprint,pose.crouch,run.Link.Lab.SprintFactor);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            speed*=run.Link.Lab.Tuning.Factor(DeveloperBalance.Speed);
+#endif
             float before=height;
             height=planet.Ice.Move(ref pose.up,height,step.normalized*(WalkSpeed*speed*dt),dt,ref falling,jump,pose.crouch);
             // Tangential travel excludes vertical drops through melted ice.
@@ -320,7 +356,6 @@ namespace LittlePlanet.PlanetSystem
                 if (keys.fKey.wasPressedThisFrame) PadRequested=!PadRequested;
                 return;
             }
-            PadRequested=false;
             if (!link.Leader) return;
             if (keys.fKey.wasPressedThisFrame)
             {
@@ -336,7 +371,7 @@ namespace LittlePlanet.PlanetSystem
         {
             var link=run.Link;
             int from=planet.LandingIndex, to=link.LandingIndex;
-            PadRequested=false;
+            PadRequested=true;
             FirstIce.Dismiss();
             landmarks.MoveTo(to);
             net.Relocate();
@@ -370,6 +405,9 @@ namespace LittlePlanet.PlanetSystem
             }
             net.CheckRoom();
             bool playing=Application.isFocused && !planet.MenuOpen && !Steam.OverlayActive && Ready && !InFlight;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (DeveloperPanel.Blocked) playing=false;
+#endif
             if (playing) TransferControls(Keyboard.current);
             if (Ready && run.Link.Transferred && run.Link.LandingIndex!=planet.LandingIndex) Relocate();
             if (!Ready || InFlight)
@@ -398,11 +436,15 @@ namespace LittlePlanet.PlanetSystem
             Walk(input.Move,control && !face ? mouse.delta.ReadValue()*Expedition.Sensitivity : Vector2.zero,dt,
                 input.Jump,input.Sprint,input.Crouch);
             inputActive=playing;
-            bool trigger=control && mouse.leftButton.isPressed;
+            if (playing && keys!=null && (keys.bKey.wasPressedThisFrame || keys.vKey.wasPressedThisFrame))
+                net.BallAction(pose,keys.vKey.wasPressedThisFrame);
+            bool trigger=control && !UsingBall && mouse.leftButton.isPressed;
             if (trigger!=pose.firing)
                 PlayLog.Event($"trigger={trigger} tool={pose.tool} water={pose.watering} at={Feet:F1} permitted={CanHeat}");
             pose.firing=trigger;
             net.Step(pose,dt);
+            bool snow=UsingBall;
+            planet.Ice.Volume.DrawBalls(run.Link.LocalPeerId,pose,net.Others);
             landmarks.PlaceShuttle();
             if (run.Link.Lab.Level(Research.ThermalFleet)>0)
             {
@@ -411,34 +453,35 @@ namespace LittlePlanet.PlanetSystem
             }
             var ice=planet.Ice;
             var spec=run.Link.Lab.Tool(pose.tool,pose.watering);
-            Vector3 contact;
-            bool allowed;
-            bool hit=pose.watering
+            Vector3 contact=pose.Eye+pose.look*spec.Reach;
+            bool allowed=false;
+            bool hit=!snow && (pose.watering
                 ? ice.AimWater(pose.Eye,pose.look,out contact,out allowed,spec)
-                : ice.Aim(pose.Eye,pose.look,out contact,out allowed,spec.Reach);
+                : ice.Aim(pose.Eye,pose.look,out contact,out allowed,spec.Reach));
             CanHeat=allowed && hit;
             Firing=pose.firing && CanHeat;
             if (FirstIce.Active)
             {
-                if (pose.tool!=FieldTool.Burner || Firing || run.Link.Stats.Melted(run.Link.LocalPeerId)>0 ||
+                if (snow || pose.tool!=FieldTool.Burner || Firing || run.Link.Stats.Melted(run.Link.LocalPeerId)>0 ||
                     playing && keys!=null && keys.hKey.wasPressedThisFrame) FirstIce.Dismiss();
                 else FirstIce.Tick(ice,pose.Eye,pose.up,heading,spec.Reach,Time.unscaledDeltaTime,
                     playing && !Restoring && Time.unscaledTime>=tipUntil && BugReportWindow.Current==null);
             }
-            string hint=Time.unscaledTime<tipUntil ? lockedTip :
+            string hint=net.BallHint(pose) ?? (Time.unscaledTime<tipUntil ? lockedTip :
                 !CanHeat && !ice.InBelt(pose.up) ? EquatorHint() :
                 pose.watering ? !hit ? "Направьте струю на открытую почву" :
                 !allowed ? "Нужна открытая суша   ·   Растопите лёд до почвы" :
                 GardenHint(ice,contact,spec.Radius) :
                 !hit ? HeatHint(ice,contact,spec.Reach) : !allowed ? EquatorHint() :
-                Firing ? "" : "Зажмите ЛКМ, чтобы плавить лёд";
+                Firing ? "" : "Зажмите ЛКМ, чтобы плавить лёд");
             if (hint!=lastHint) planet.SetBrushHint(lastHint=hint);
             var target=transform.TransformPoint(contact);
             var visual=pose;
             visual.firing=Firing;
+            visual.usingBall=snow;
             bool third=playerView.Place(run.ThirdPerson,pose.Eye,visual,target);
-            torch.Visible(!third);
-            if (!third) torch.Hand(stride,input.Move.sqrMagnitude>0 && falling==0,Firing,target);
+            torch.Visible(!third && !snow);
+            if (!third && !snow) torch.Hand(stride,input.Move.sqrMagnitude>0 && falling==0,Firing,target);
             ShowCrew();
         }
 
@@ -525,12 +568,13 @@ namespace LittlePlanet.PlanetSystem
                     crew.Add(pair.Key,avatar);
                 }
                 var remote=pair.Value;
+                remote.usingBall=ice.Volume.ControlledBall(pair.Key)!=null;
                 var eye=remote.Eye;
                 avatar.Equip(remote.tool,remote.watering,remote.rank);
                 var spec=run.Link.Lab.Tool(remote.tool,remote.watering);
                 var hit=eye+remote.look*spec.Reach;
                 bool allowed;
-                remote.firing=remote.firing && Time.unscaledTime-remote.received<.24f &&
+                remote.firing=!remote.usingBall && remote.firing && Time.unscaledTime-remote.received<.24f &&
                     (remote.watering ? ice.AimWater(eye,remote.look,out hit,out allowed,spec) :
                         ice.Aim(eye,remote.look,out hit,out allowed,spec.Reach)) && allowed;
                 avatar.Place(eye,remote,transform.TransformPoint(hit));

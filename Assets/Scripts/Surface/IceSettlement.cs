@@ -151,34 +151,40 @@ namespace LittlePlanet.PlanetSystem
         {
             var field=edits[id].field;
             var points=Grid(id).points;
-            Span<int> targets=stackalloc int[Cells+1];
-            int next=1;
+            // Accumulate metres, not sample counts. Carry rounding between
+            // fragments until the next fixed layer, then start a fresh pile.
+            Span<short> targets=stackalloc short[Cells+1];
+            int next=1,destinations=0;
+            float pending=0;
+            bool empty=true;
             for (int z=1;z<=Cells;z++)
             {
                 if ((looseMask & (1<<z))==0)
                 {
-                    if (field[xy+z*Slab]>0) next=z+1;
+                    if (field[xy+z*Slab]>0) { next=z+1; pending=0; empty=true; }
                     continue;
                 }
-                int to=xy+next++*Slab;
-                var point=points[to];
-                if (Inside(point,local)) return false;
-                foreach (var pose in others.Values) if (Inside(point,pose)) return false;
-                targets[z]=to;
+                pending+=layerDepth[z];
+                while (next<=z && (empty || pending>=layerDepth[next]*.5f))
+                {
+                    int to=xy+next*Slab;
+                    var point=points[to];
+                    if (Inside(point,local)) return false;
+                    foreach (var pose in others.Values) if (Inside(point,pose)) return false;
+                    targets[next]=Math.Min(field[xy+z*Slab],intact[to]);
+                    destinations|=1<<next;
+                    pending-=layerDepth[next++];
+                    empty=false;
+                }
             }
 
-            // Move bottom-up so a source can safely become a later destination.
+            // Commit only after every destination has passed the player check.
             for (int z=1;z<=Cells;z++)
             {
-                if ((looseMask & (1<<z))==0) continue;
-                int from=xy+z*Slab, to=targets[z];
-                if (from==to) continue;
-                field[to]=Math.Min(field[from],intact[to]);
-                // Mirror the density in the air sample below the bed. The zero
-                // crossing then sits on the terrain even for a thin, warm flake.
-                if (to==xy+Slab) field[xy]=(short)-field[to];
-                field[from]=(short)-intact[Slab];
+                if ((destinations & (1<<z))!=0) field[xy+z*Slab]=targets[z];
+                else if ((looseMask & (1<<z))!=0) field[xy+z*Slab]=(short)-intact[Slab];
             }
+            if ((destinations & 2)!=0) field[xy]=(short)-targets[1];
             return true;
         }
 

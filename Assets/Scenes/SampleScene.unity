@@ -5800,7 +5800,7 @@ MonoBehaviour:
   equatorLatitude: 15
   fragmentMeltSeconds: 2
   sciencePerFragment: 1
-  iceThickness: 2.1
+  iceThickness: 4.2
   initialBasinCoverage: 0.1
   meltwaterRise: 0.32
   mossShoreRange: 0.052

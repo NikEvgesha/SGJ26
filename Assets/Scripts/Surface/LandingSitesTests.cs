@@ -70,7 +70,7 @@ namespace LittlePlanet.PlanetSystem
                 Check(host.Tile(LandingSites.North)==765 && host.Tile(LandingSites.South)==1765,$"polar routes R{r}");
                 var lake=grid[2154].Center.normalized;
                 var start=host.Normal(1);
-                float seconds=Vector3.Angle(start,lake)*Mathf.Deg2Rad*(r+2.1f)/
+                float seconds=Vector3.Angle(start,lake)*Mathf.Deg2Rad*(r+4.2f)/
                     (SurfaceSession.WalkSpeed*FpsInput.Speed(true,0,1));
                 Check(map.Wet(2154) && seconds>4 && seconds<6.2f,$"lake approach R{r}");
                 Check(Vector3.Dot(host.Look(1),Vector3.ProjectOnPlane(lake,start).normalized)>.999f,"lake bearing");

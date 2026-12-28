@@ -26,6 +26,9 @@ namespace LittlePlanet.UI
         private SoundManager sound;
         private UpgradePanel upgrades;
         private TMP_FontAsset font;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal TMP_FontAsset DeveloperFont => font;
+#endif
         private RectTransform root, menu;
         private HorizonTabs tabs;
         private TMP_Text amount, tooltip, hint;
@@ -206,6 +209,9 @@ namespace LittlePlanet.UI
         {
             if (planet.OnSurface)
             {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (DeveloperPanel.Blocked) return;
+#endif
                 SurfaceKeys();
                 return;
             }

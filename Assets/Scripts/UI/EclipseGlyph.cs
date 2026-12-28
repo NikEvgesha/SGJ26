@@ -6,10 +6,11 @@ namespace LittlePlanet.UI
     // All coordinates are in canvas units relative to the centre of the glyph.
     // The soft fringe on the strokes keeps the hairlines readable below 1080p.
     [RequireComponent(typeof(CanvasRenderer))]
-    internal sealed class EclipseGlyph : MaskableGraphic
+    internal sealed partial class EclipseGlyph : MaskableGraphic
     {
         internal enum Shape { Star, Observatory, Rise, Cog, Heat, Moss, Grass, Horizon, Glow, Fade, Close, Ring, Glint, Dot,
-            Snowflake, Thermometer, Wind, Sprout, Science, Flame, Seedling, Crew, Drop, Pointer }
+            Snowflake, Thermometer, Wind, Sprout, Science, Flame, Seedling, Crew, Drop, Pointer, Wrench, Rocket,
+            Wordmark, Eclipse, UpperOrbit, MenuStar }
         internal const float RestAngle = 2.12f;
         internal const float RingRadius = 90f;
         internal Shape shape;
@@ -28,7 +29,8 @@ namespace LittlePlanet.UI
             mesh.AddTriangle(n,n+2,n+3);
         }
 
-        private Color Tint(float a) => new(color.r, color.g, color.b, color.a*a);
+        private Color ink;
+        private Color Tint(float a) => new(ink.r, ink.g, ink.b, ink.a*a);
 
         private void Line(Vector2 a, Vector2 b, float width = 1.65f, float opacity = 1)
         {
@@ -111,10 +113,15 @@ namespace LittlePlanet.UI
         {
             mesh=vh;
             vh.Clear();
+            ink=color;
             fringe=Mathf.Clamp(0.96f / canvas.scaleFactor,0.65f,1.35f);
             var o=Vector2.zero;
             switch(shape)
             {
+                case Shape.Wordmark: Wordmark(); break;
+                case Shape.Eclipse: Eclipse(); break;
+                case Shape.UpperOrbit: UpperOrbit(); break;
+                case Shape.MenuStar: MenuStar(); break;
                 case Shape.Drop:
                     Curve(new(0,23),new(-15,3),new(-15,-6),3.4f);
                     Curve(new(0,23),new(15,3),new(15,-6),3.4f);
@@ -143,6 +150,28 @@ namespace LittlePlanet.UI
                     Curve(new(0,-7),new(-19,-10),new(-22,10),3);
                     Curve(new(-22,10),new(-3,11),new(0,-7),3);
                     Line(new(-12,2),new(0,-7),2.5f);
+                    break;
+                case Shape.Wrench:
+                    Curve(new(8,24),new(-6,21),new(-2,7),3);
+                    Line(new(-2,7),new(-22,-13),3);
+                    Curve(new(-22,-13),new(-27,-24),new(-15,-23),3);
+                    Line(new(-15,-23),new(6,-2),3);
+                    Curve(new(6,-2),new(21,-7),new(24,8),3);
+                    Line(new(24,8),new(14,3),3);
+                    Line(new(14,3),new(5,12),3);
+                    Line(new(5,12),new(8,24),3);
+                    Arc(new(-17,-17),2,width:2.5f);
+                    break;
+                case Shape.Rocket:
+                    Curve(new(-15,-2),new(-3,23),new(23,23),3);
+                    Curve(new(23,23),new(23,-3),new(-2,-15),3);
+                    Line(new(-15,-2),new(-2,-15),3);
+                    Arc(new(8,8),5,width:3);
+                    Curve(new(-9,8),new(-21,9),new(-25,-5),3);
+                    Line(new(-25,-5),new(-14,-3),3);
+                    Curve(new(8,-9),new(9,-21),new(-5,-25),3);
+                    Line(new(-5,-25),new(-3,-14),3);
+                    Line(new(-13,-13),new(-22,-22),3);
                     break;
                 case Shape.Crew:
                     Arc(new(0,8),8,width:3);

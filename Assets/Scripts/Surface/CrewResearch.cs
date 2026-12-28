@@ -28,7 +28,7 @@ namespace LittlePlanet.PlanetSystem
     }
 
     // One session-wide wallet. The host resolves a shift before publishing End.
-    internal sealed class CrewResearch
+    internal sealed partial class CrewResearch
     {
         internal const float WaterThreshold=40; // cumulative cubic metres
         internal const float DuoThreshold=48; // cumulative kg
@@ -137,7 +137,17 @@ namespace LittlePlanet.PlanetSystem
         internal HeatTool Tool(bool lance) => Tool(lance ? FieldTool.Lance : FieldTool.Burner);
         internal HeatTool Tool(FieldTool tool,bool water=false)
         {
-            var first=Radius(HasTool(tool) ? tool : FieldTool.Burner);
+            if (!HasTool(tool)) tool=FieldTool.Burner;
+            var basic=StandardTool(tool,water);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Tuning.Active) return Tuning.Adjust(tool,basic);
+#endif
+            return basic;
+        }
+
+        internal HeatTool StandardTool(FieldTool tool,bool water)
+        {
+            var first=Radius(tool);
             return new HeatTool(Value(first,water:water),Value(first+1,water:water),Value(first+2,water:water)/100);
         }
 
@@ -244,8 +254,15 @@ namespace LittlePlanet.PlanetSystem
         internal static int IceScience(float cubicMetres) => Samples(cubicMetres,16);
         internal static int GrowthScience(float kg) => Samples(kg,14);
         internal static int ResearchYield(float ice,float kg) => IceScience(ice)+GrowthScience(kg);
-        private static int Rated(int samples,int level) =>
-            Mathf.RoundToInt(samples*(100f+RatePerRank*level)/100f);
+        internal int ScaledReward(int amount)
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Tuning.Active) return Mathf.RoundToInt(amount*Tuning.Factor(DeveloperBalance.Reward));
+#endif
+            return amount;
+        }
+        private int Rated(int samples,int level) =>
+            ScaledReward(Mathf.RoundToInt(samples*(100f+RatePerRank*level)/100f));
         private static int Bonus(int work,int level) => Mathf.RoundToInt(work*(BonusPerRank*level/100f));
         internal int Bonus(int science) => Bonus(science,Level(Research.Bonus));
         internal int IceReward(float ice) => Rated(IceScience(ice),Level(Research.IceRate));
@@ -253,11 +270,11 @@ namespace LittlePlanet.PlanetSystem
 
         // The ship pays once per productive shift. Only the crew's work receives
         // the team percentage. Use the same calculation for forecast, host and guest.
-        private static (int basic,int ship,int bonus) Income(float ice,float growth,byte[] inventory)
+        private (int basic,int ship,int bonus) Income(float ice,float growth,byte[] inventory)
         {
             int work=Rated(IceScience(ice),inventory[(int)Research.IceRate])+
                      Rated(GrowthScience(growth),inventory[(int)Research.GreenRate]);
-            int ship=work>0 ? ShipPerRank*inventory[(int)Research.ShipIncome] : 0;
+            int ship=work>0 ? ScaledReward(ShipPerRank*inventory[(int)Research.ShipIncome]) : 0;
             return (work+ship,ship,Bonus(work,inventory[(int)Research.Bonus]));
         }
 
@@ -316,9 +333,14 @@ namespace LittlePlanet.PlanetSystem
             float total=legacy ? 0 : reader.ReadSingle();
             byte site=legacy || preShip ? (byte)0 : reader.ReadByte();
             if (!(total>=0 && total<float.MaxValue) || site>DestinationLimit(incoming)) return false;
+            float licenceVolume=total;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // A test crew can be given the watering tool before opening any ice.
+            if (Tuning.Active) licenceVolume=Mathf.Max(total,WaterThreshold);
+#endif
             for (int i=0;i<levels.Length;i++)
                 if (incoming[i]!=0 && (incoming[i]>Limit((Research)i) ||
-                    !ValidInventory((Research)i,incoming,total))) return false;
+                    !ValidInventory((Research)i,incoming,licenceVolume))) return false;
             if (end)
             {
                 float ice=reader.ReadSingle(), biomass=reader.ReadSingle();

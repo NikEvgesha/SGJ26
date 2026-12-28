@@ -21,6 +21,7 @@ namespace LittlePlanet.PlanetSystem
         internal const int Limit=600;
         internal string Draft="";
         internal string Status { get; private set; }="";
+        internal string AcceptedId { get; private set; }
         internal bool Busy { get; private set; }
         internal string Folder { get; private set; }
         internal bool Pending { get; private set; }
@@ -99,6 +100,7 @@ namespace LittlePlanet.PlanetSystem
         internal void Submit()
         {
             if (Busy || string.IsNullOrWhiteSpace(Draft) || Draft.Length>Limit) return;
+            AcceptedId=null;
             var link=run.Link;
             var data=new Report {
                 id="TM-"+Guid.NewGuid().ToString("N").Substring(0,16),
@@ -124,6 +126,7 @@ namespace LittlePlanet.PlanetSystem
         internal void Retry()
         {
             if (Busy || !Configured) return;
+            AcceptedId=null;
             try
             {
                 var file=FirstPending();
@@ -161,6 +164,7 @@ namespace LittlePlanet.PlanetSystem
                 accepted=request.result==UnityWebRequest.Result.Success && Accepted(request.downloadHandler.text,id);
                 PlayLog.Event($"report http={request.responseCode} accepted={accepted}");
                 if (!accepted) yield break;
+                AcceptedId=id;
                 Status="Отчёт "+id+" принят. Спасибо!";
                 try
                 {

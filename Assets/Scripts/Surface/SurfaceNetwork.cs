@@ -24,7 +24,7 @@ namespace LittlePlanet.PlanetSystem
         public Vector3 up, look;
         public bool firing;
         internal FieldTool tool;
-        internal bool watering;
+        internal bool watering, usingBall; // Ball ownership is replicated separately.
         internal int rank; // Derived from the shared lab. Never trusted from a peer.
         public float received, height, crouch;
         public Vector3 Eye => up * (height + PlanetIce.EyeHeight - PlanetIce.CrouchDrop*crouch);
@@ -34,13 +34,51 @@ namespace LittlePlanet.PlanetSystem
     // never a target tile, a duration, or a science award.
     internal sealed class SurfaceNetwork : IDisposable
     {
-        private enum Kind : byte { Snapshot, Snow, Input, Crew, Packed }
+        private enum Kind : byte { Snapshot, Snow, Input, Crew, Packed, BallAction, BallDenied }
         private readonly ExpeditionLink link;
         private readonly Planet planet;
         private readonly HashSet<int> changed = new();
         private readonly HashSet<int> watered=new();
         private readonly HashSet<int> moved=new();
-        private float nextCheck;
+        private int rollPhase;
+        private float nextCheck,ballMessageUntil;
+        private readonly HashSet<int> ballUpdates=new();
+        private readonly Dictionary<ulong,float> nextAction=new();
+        internal IceVolume.Snowball LocalBall => planet.Ice.Volume.ControlledBall(link.LocalPeerId);
+        internal string BallHint(SurfacePose pose)
+        {
+            var ball=LocalBall;
+            if (Time.unscaledTime<ballMessageUntil)
+                return ball==null && planet.Ice.Volume.BallLimitReached
+                    ? "Достигнут лимит шаров   ·   Подберите готовый шар"
+                    : "Проверьте расстояние до шара и свободное место";
+            if (ball==null || ball.mode==IceVolume.BallMode.Carry)
+                return planet.Ice.Volume.StackHint(pose,ball!=null);
+            return ball.radius>=IceVolume.MaxBallRadius
+                ? "Шар готов    ·    V  поднять    ·    B  отпустить"
+                : "WASD  катить    ·    V  поднять    ·    B  отпустить";
+        }
+
+        internal void BallAction(SurfacePose pose,bool lift)
+        {
+            if (link.Leader) Act(link.LocalPeerId,pose,lift);
+            else
+            {
+                int top=lift && LocalBall?.mode!=IceVolume.BallMode.Roll ? planet.Ice.Volume.AimedTop(pose) : -1;
+                link.Send(new byte[]{(byte)Kind.BallAction,(byte)(lift?1:0),(byte)(top+1)},true);
+            }
+        }
+
+        private void Act(ulong player,SurfacePose pose,bool lift,int? expectedTop=null)
+        {
+            float now=Time.unscaledTime;
+            if (nextAction.TryGetValue(player,out float next) && now<next) return;
+            nextAction[player]=now+.12f;
+            bool ok=planet.Ice.Volume.HandleBall(player,pose,lift,ballUpdates,expectedTop);
+            if (player==link.LocalPeerId) ballMessageUntil=ok ? 0 : now+1.6f;
+            else if (!ok) link.SendTo(player,new byte[]{(byte)Kind.BallDenied},true);
+        }
+
         private bool sentFire, sentWater;
         private FieldTool sentTool;
         private const int BatchSize=8, MaxStrokes=128, MaxBlocksPerStroke=128;
@@ -118,7 +156,10 @@ namespace LittlePlanet.PlanetSystem
         private readonly Dictionary<ulong,uint> lastInput = new();
         internal bool Ready => link.Leader || syncedVisit==link.Visit;
         internal bool Relocating { get; private set; }
-        internal event Action<Vector3> Land;
+        private SurfacePose hostPose;
+        private bool joiningShift;
+        internal bool CrewReady => link.Leader || lastCrew!=0;
+        internal event Action<Vector3,SurfacePose?> Land;
 
         internal SurfaceNetwork(Planet planet, ExpeditionLink link)
         {
@@ -155,6 +196,8 @@ namespace LittlePlanet.PlanetSystem
         // Its new client needs a Snapshot, even if its Steam ID has not changed.
         private void DropPeer(ulong id)
         {
+            if (link.Leader) planet.Ice.Volume.ReleaseBalls(id,ballUpdates);
+            nextAction.Remove(id);
             Others.Remove(id);
             peers.Remove(id);
             lastInput.Remove(id);
@@ -172,8 +215,17 @@ namespace LittlePlanet.PlanetSystem
             ResetPlayers();
         }
 
+        private void ResetBalls()
+        {
+            nextAction.Clear();
+            rollPhase=0;
+            ballMessageUntil=0;
+            if (link.Leader) planet.Ice.Volume.ReleaseBalls(null,ballUpdates);
+        }
+
         internal void ResetPlayers()
         {
+            ResetBalls();
             // Repeat visits receive a Snow fence without a spawn header. The
             // previous shift's scene can still be visible when the plan arrives.
             landing=link.Target==Stage.Planet ? planet.Sites.Normal(link.LandingIndex) : planet.Landing;
@@ -188,12 +240,18 @@ namespace LittlePlanet.PlanetSystem
             Others.Clear();
             lastInput.Clear();
             sequence=lastCrew=0;
+            hostPose=default;
+            joiningShift=false;
         }
 
         internal void Relocate()
         {
+            ResetBalls();
             landing=planet.Landing;
             Relocating=!link.Leader;
+            lastCrew=0;
+            hostPose=default;
+            joiningShift=false;
             // A new origin for movement validation, not a new ice snapshot or shift.
             // ExpeditionLink filters delayed pose packets from the old site.
             Others.Clear();
@@ -228,6 +286,8 @@ namespace LittlePlanet.PlanetSystem
                 if (playing) heatTime+=dt;
                 if (playing && heatTime>=1f/30)
                 {
+                    planet.Ice.Volume.AdvanceBalls(link.LocalPeerId,local,Others,ballUpdates,rollPhase);
+                    rollPhase=(rollPhase+1)%IceVolume.RollPhases;
                     if (local.firing) UseTool(link.LocalPeerId,local,heatTime);
                     foreach (var pair in Others)
                         if (pair.Value.firing && now-pair.Value.received<.24f) UseTool(pair.Key,pair.Value,heatTime);
@@ -248,8 +308,14 @@ namespace LittlePlanet.PlanetSystem
                         }
                     }
                     planet.Ice.Volume.Flush();
+                    planet.Ice.Volume.SettleBalls(ballUpdates);
                     peakWork=Math.Max(peakWork,Time.realtimeSinceStartupAsDouble-started);
                     heatTime=0;
+                }
+                if (ballUpdates.Count!=0)
+                {
+                    foreach (var peer in peers.Values) peer.Include(ballUpdates);
+                    ballUpdates.Clear();
                 }
                 if (room==0) { changed.Clear(); return; }
             }
@@ -265,7 +331,7 @@ namespace LittlePlanet.PlanetSystem
                 link.Send(Poses(local),false);
                 return;
             }
-            byte[] broadcast=null;
+            byte[] broadcast=null,crewFrame=null;
             // Preserve any pending final changes even if the player is still
             // acknowledging the next visit. Send the baseline once per connection.
             if (cuts.Count>0)
@@ -277,13 +343,18 @@ namespace LittlePlanet.PlanetSystem
                     peers[id]=peer=new Outbox();
                     peer.Include(planet.Ice.Volume.Modified);
                 }
+                bool joining=playing && peer.syncedVisit!=link.Visit;
                 // An empty last batch is a reliable fence for this landing.
                 if (peer.syncedVisit!=link.Visit || peer.queue.Count>0 || peer.cuts.Count>0)
                     SendSnow(id,peer,local,ref broadcast);
+                // One reliable frame at the fence. The regular broadcast shares its
+                // sequence, so a delayed copy cannot rewind the crew.
+                if (joining && peer.syncedVisit==link.Visit)
+                    link.SendTo(id,crewFrame??=Poses(local),true);
             }
             changed.Clear();
             cuts.Clear();
-            if (playing && peers.Count>0) link.Send(Poses(local),false);
+            if (playing && peers.Count>0) link.Send(crewFrame??Poses(local),false);
         }
 
         private bool Connected(ulong id)
@@ -295,7 +366,7 @@ namespace LittlePlanet.PlanetSystem
         private void UseTool(ulong player,SurfacePose pose,float dt)
         {
             var ice=planet.Ice;
-            if (!link.Lab.HasTool(pose.tool)) return;
+            if (!link.Lab.HasTool(pose.tool) || ice.Volume.ControlledBall(player)!=null) return;
             var tool=link.Lab.Tool(pose.tool,pose.watering);
             if (pose.watering)
             {
@@ -341,6 +412,7 @@ namespace LittlePlanet.PlanetSystem
                 Write(w,cut.Point);
                 w.Write(cut.Radius);
                 w.Write(cut.Heat);
+                if (cut.Heat==0) Write(w,cut.End);
                 int count=cut.Blocks.Length;
                 if (peer.pending.Count!=0)
                     foreach (int block in cut.Blocks) if (peer.pending.Contains(block)) count--;
@@ -354,7 +426,7 @@ namespace LittlePlanet.PlanetSystem
             int sent=0;
             foreach (int index in peer.queue)
             {
-                planet.Ice.Volume.WriteBlock(w,index);
+                planet.Ice.Volume.WriteBlock(w,index,true);
                 if (++sent==BatchSize || stream.Length>=8192) break;
             }
             stream.Position=header;
@@ -473,7 +545,18 @@ namespace LittlePlanet.PlanetSystem
             CheckRoom();
             if (room==0 || !link.Running || !Connected(sender)) return;
             if (link.IsHost && (!peers.TryGetValue(sender,out var peer) || peer.syncedVisit!=link.Visit)) return;
-            if (!Ready) return;
+            if (link.IsHost && packet.Length==3 && packet[0]==(byte)Kind.BallAction && packet[1]<=1 && packet[2]<=IceVolume.BallLimit)
+            {
+                if (Others.TryGetValue(sender,out var player) && Time.unscaledTime-player.received<.35f)
+                    Act(sender,player,packet[1]==1,packet[2]-1);
+                return;
+            }
+            if (!link.IsHost && packet.Length==1 && packet[0]==(byte)Kind.BallDenied)
+            {
+                ballMessageUntil=Time.unscaledTime+1.6f;
+                return;
+            }
+            // Keep only the newest complete crew frame while rebuilding the ice.
             lastInput.TryGetValue(sender,out var previous);
             if (!TryReadPoses(packet,sender,link.IsHost,link.IsHost ? previous : lastCrew,
                 planet.Radius,link.Lab,staged,out uint seq)) return;
@@ -484,12 +567,16 @@ namespace LittlePlanet.PlanetSystem
                 if (Others.TryGetValue(sender,out var prev))
                 {
                     float maxDistance=.35f+4f*link.Lab.SprintFactor*(Time.unscaledTime-prev.received);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    maxDistance*=Mathf.Max(1,link.Lab.Tuning.Factor(DeveloperBalance.Speed));
+#endif
                     if (Vector3.Distance(prev.up,pose.up)*planet.Radius>maxDistance) { rejected++; return; }
                 }
                 lastInput[sender]=seq;
                 Others[sender]=pose;
                 return;
             }
+            hostPose=staged[sender];
             lastCrew=seq;
             Others.Clear();
             foreach (var row in staged) if (row.Key!=link.LocalPeerId) Others[row.Key]=row.Value;
@@ -547,7 +634,11 @@ namespace LittlePlanet.PlanetSystem
                     {
                         int seed=r.ReadInt32(), mountains=r.ReadInt32();
                         var spawn=Direction(r);
-                        if (visit==link.Visit) landing=spawn;
+                        if (visit==link.Visit)
+                        {
+                            landing=spawn;
+                            joiningShift=link.Target==Stage.Planet && link.Running;
+                        }
                         planet.LoadSurface(seed,mountains);
                         volume=planet.Ice.Volume;
                         volume.ResetIrrigation();
@@ -563,10 +654,13 @@ namespace LittlePlanet.PlanetSystem
                     {
                         Vector3 point=new(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
                         float radius=r.ReadSingle();
-                        int heat=r.ReadInt32(), count=r.ReadUInt16();
-                        if (!(radius>0 && radius<=4 && point.sqrMagnitude<1000000) || heat<=0 || count>MaxBlocksPerStroke)
+                        int heat=r.ReadInt32();
+                        Vector3 end=heat==0 ? new Vector3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle()) : default;
+                        int count=r.ReadUInt16();
+                        if (!(radius>0 && radius<=4 && point.sqrMagnitude<1000000) || heat<0 || count>MaxBlocksPerStroke ||
+                            heat==0 && (!(radius<=IceVolume.MaxBallRadius) || !((end-point).sqrMagnitude<=2.25f)))
                             throw new InvalidDataException();
-                        for (int j=0;j<count;j++) volume.Replay(r.ReadUInt16(),point,radius,heat);
+                        for (int j=0;j<count;j++) volume.Replay(r.ReadUInt16(),point,radius,heat,end);
                     }
                     bool last=r.ReadBoolean();
                     int blocks=r.ReadByte();
@@ -587,20 +681,22 @@ namespace LittlePlanet.PlanetSystem
                 if (Time.realtimeSinceStartupAsDouble-start>=.0015) break;
             }
             if (applied) planet.SetEquatorMelt(volume.MeltFraction);
-            if (!Ready || hub) eye=landing*(planet.Radius+2f);
+            bool liveJoin=joiningShift && !Ready && link.Running && link.Target==Stage.Planet;
+            if (!Ready || hub) eye=liveJoin && CrewReady ? hostPose.Eye : landing*(planet.Radius+volume.Thickness);
             if (!volume.FlushNearby(eye,hub ? null : view,start+(hub ? .002 : .004))) return;
             if (Relocating)
             {
                 // The new site may contain previously distant cuts. Resample the
                 // boots, landing legs and shadow on their rebuilt colliders.
                 Relocating=false;
-                if (!hub) Land?.Invoke(landing);
+                if (link.Target==Stage.Planet) Land?.Invoke(landing,null);
             }
             else if (!Ready && completedVisit==link.Visit)
             {
+                if (liveJoin && (!CrewReady || Time.unscaledTime-hostPose.received>.5f)) return;
                 syncedVisit=link.Visit;
                 PlayLog.Event($"ice sync ready visit={link.Visit} stage={link.Target}");
-                if (!hub) Land?.Invoke(landing);
+                if (link.Target==Stage.Planet) Land?.Invoke(landing,liveJoin ? hostPose : null);
             }
         }
     }

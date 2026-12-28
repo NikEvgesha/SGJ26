@@ -25,6 +25,7 @@ namespace LittlePlanet.PlanetSystem
         private SuitStyle lastSent;
         private bool appearanceChanged=true;
         private readonly Dictionary<ulong,SurfaceGear> suits=new();
+        internal Dictionary<ulong,SurfaceGear> Suits => suits;
         private readonly List<ulong> gone=new();
         private float nextSend;
         private float nextSample;

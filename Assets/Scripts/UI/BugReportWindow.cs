@@ -11,7 +11,9 @@ namespace LittlePlanet.UI
         private TMP_FontAsset face;
         private TMP_InputField input;
         private TMP_Text counter,status;
-        private Button submit,retry,folder;
+        private Button submit,retry,folder,copy;
+        private TMP_Text copyLabel;
+        private float copiedUntil;
         private System.Action onClose;
         internal static BugReportWindow Current { get; private set; }
 
@@ -97,6 +99,11 @@ namespace LittlePlanet.UI
             Text(transform,"К описанию приложим версию игры, роль, этап и журнал последних событий и ошибок. Не указывай личные данные.",-95,18,600,62).color=hint.color;
             status=Text(transform,"",-150,17,620,48);
             status.color=new Color(1,.79f,.5f);
+            copy=Action("Скопировать номер",198,-150,208,CopyNumber);
+            copy.GetComponent<RectTransform>().sizeDelta=new Vector2(208,42);
+            copyLabel=copy.GetComponentInChildren<TMP_Text>();
+            copyLabel.fontSize=17;
+            copy.gameObject.SetActive(false);
             Action("Назад",-155,-209,294,Close);
             submit=Action(reports.Configured ? "Отправить" : "Сохранить отчёт",155,-209,294,()=>{
                 reports.Submit();
@@ -111,6 +118,14 @@ namespace LittlePlanet.UI
         }
 
         private void Count() => counter.text=$"{input.text.Length} / {BugReports.Limit}";
+        private void CopyNumber()
+        {
+            if (reports.AcceptedId==null) return;
+            GUIUtility.systemCopyBuffer=reports.AcceptedId;
+            copiedUntil=Time.unscaledTime+2;
+            Refresh();
+        }
+
         private void Update() => Refresh();
         private void Refresh()
         {
@@ -119,6 +134,15 @@ namespace LittlePlanet.UI
             retry.gameObject.SetActive(reports.Pending && reports.Configured);
             retry.interactable=!reports.Busy;
             folder.gameObject.SetActive(reports.Pending);
+            bool accepted=reports.AcceptedId!=null;
+            if (copy.gameObject.activeSelf!=accepted)
+            {
+                copy.gameObject.SetActive(accepted);
+                status.rectTransform.sizeDelta=new Vector2(accepted ? 388 : 620,48);
+                status.rectTransform.anchoredPosition=new Vector2(accepted ? -109 : 0,-150);
+                copiedUntil=0;
+            }
+            if (accepted) copyLabel.text=Time.unscaledTime<copiedUntil ? "Скопировано" : "Скопировать номер";
             status.text=reports.Status;
         }
 

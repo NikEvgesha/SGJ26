@@ -162,7 +162,11 @@ namespace LittlePlanet.PlanetSystem
         private const string GameKey = "game";
         private const string GameValue = "LittlePlanet.SnowCrew";
         private const string VersionKey = "protocol";
-        private static string ProtocolVersion => "station-23-" + PlanetLayout.Active.Revision;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private static string ProtocolVersion => "station-27-dev1-" + PlanetLayout.Active.Revision;
+#else
+        private static string ProtocolVersion => "station-27-" + PlanetLayout.Active.Revision;
+#endif
         private const string HostKey = "littleplanet_host";
         private const string FullKey = "littleplanet_full";
         private const string MemberCountKey = "littleplanet_members";

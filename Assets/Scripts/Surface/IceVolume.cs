@@ -17,6 +17,15 @@ namespace LittlePlanet.PlanetSystem
         // Keep all three sub-quads of a terrain triangle on the same page.
         private const int PageSize=510;
         private const float Units=4096;
+        internal const float OriginalThickness=2.1f;
+        internal float Thickness => thickness;
+        // Bed to surface. Keep two fine layers at the floor and four at the
+        // top. Distribute only the extra depth over the interior, in 42 parts.
+        private static readonly byte[] ExtraDepth={0,0,2,4,6,7,7,7,6,3,0,0,0,0};
+        private readonly float[] layerHeight=new float[Layers],layerDepth=new float[Layers];
+        private readonly float snowDepth;
+        private float maxLayerDepth;
+
         internal static readonly int Mask=LayerMask.GetMask("SurfaceIce");
         private readonly Planet planet;
         private readonly float thickness, latitude, highWater;
@@ -40,14 +49,15 @@ namespace LittlePlanet.PlanetSystem
         // delivery replays the same integer density updates on the same base field.
         internal readonly struct Stroke
         {
-            internal readonly Vector3 Point;
+            internal readonly Vector3 Point,End;
             internal readonly float Radius;
             internal readonly int Heat;
             internal readonly int[] Blocks;
 
-            internal Stroke(Vector3 point,float radius,int heat,int[] blocks)
+            internal Stroke(Vector3 point,float radius,int heat,int[] blocks,Vector3 end=default)
             {
                 Point=point;
+                End=end;
                 Radius=radius;
                 Heat=heat;
                 Blocks=blocks;
@@ -80,6 +90,7 @@ namespace LittlePlanet.PlanetSystem
                 foreach (int id in edits.Keys) if (!Clear(id)) yield return id;
                 foreach (int id in gardens.Keys) yield return ~id;
                 if (seedBlock>=0) yield return TreeRecord;
+                for (int i=0;i<balls.Count;i++) yield return BallRecord+i;
             }
         }
         internal int BlockCount => blocks.Length;
@@ -129,8 +140,28 @@ namespace LittlePlanet.PlanetSystem
             public float area;
         }
 
+        // Unity can reject reassigning the same mesh after it was detached
+        // while the planet was inactive. Retain only the failed bindings.
+        private readonly HashSet<Part> pendingColliders=new();
+
+        internal void RestoreColliders()
+        {
+            if (pendingColliders.Count==0) return;
+            foreach (var part in pendingColliders)
+            {
+                // A later cut or a drone may have emptied the mesh in the hub.
+                if (part.renderer.enabled && part.collider.sharedMesh!=part.mesh)
+                    part.collider.sharedMesh=part.mesh;
+            }
+            PlayLog.Event($"ice colliders restored at landing={pendingColliders.Count}");
+            pendingColliders.Clear();
+        }
+
         private sealed class Part
         {
+            private readonly HashSet<Part> pending;
+            public Part(HashSet<Part> pending) => this.pending=pending;
+
             public Mesh mesh;
             public MeshCollider collider;
             public MeshRenderer renderer;
@@ -142,9 +173,11 @@ namespace LittlePlanet.PlanetSystem
 
             public void Publish()
             {
-                collider.sharedMesh=null;
+                // Callers detach before editing the mesh.
                 renderer.enabled=mesh.vertexCount>0 && mesh.GetIndexCount(0)!=0;
-                if (renderer.enabled) collider.sharedMesh=mesh;
+                if (!renderer.enabled) return;
+                collider.sharedMesh=mesh;
+                if (collider.sharedMesh!=mesh) pending.Add(this);
             }
         }
 
@@ -155,12 +188,15 @@ namespace LittlePlanet.PlanetSystem
         {
             this.planet=planet;
             this.thickness=thickness;
+            snowDepth=Mathf.Min(.42f,thickness*.2f);
+            InitializeDepth();
             this.latitude=latitude;
             this.highWater=highWater;
             root=new GameObject("Snow mantle");
             root.transform.SetParent(planet.transform,false);
             material=new Material(Resources.Load<Shader>("CaveIce"));
             material.SetFloat("_Latitude",latitude);
+            material.SetFloat("_SnowDepth",snowDepth);
             int tiles=terrain.Count;
             blocks=new Quad[(floor.Count-tiles)*3];
             offsets=new int[tiles+1];
@@ -209,13 +245,6 @@ namespace LittlePlanet.PlanetSystem
             }
             accessible=Math.Max(.001,areaSum*thickness);
             totalVolume=Math.Max(.001,totalArea*thickness);
-            for (int z=0;z<Layers;z++)
-            {
-                float distance=(Mathf.Min(z,Layers-1-z)-.5f)*thickness/Cells;
-                short density=(short)Mathf.RoundToInt(Mathf.Min(.22f,distance)*Units);
-                Array.Fill(intact,density,z*Slab,Slab);
-            }
-
             // Until the first cut, three coplanar quads share one triangle.
             pages=new Part[(blocks.Length+PageSize-1)/PageSize];
             for (int page=0;page<pages.Length;page++)
@@ -241,6 +270,29 @@ namespace LittlePlanet.PlanetSystem
             }
         }
 
+        private void InitializeDepth()
+        {
+            float step=Mathf.Min(OriginalThickness,thickness)/Cells;
+            float extra=Mathf.Max(0,thickness-OriginalThickness)/42;
+            float bottom=0;
+            layerHeight[0]=-step*.5f;
+            for (int z=1;z<=Cells;z++)
+            {
+                float depth=step+extra*ExtraDepth[z-1];
+                layerDepth[z]=depth;
+                maxLayerDepth=Mathf.Max(maxLayerDepth,depth);
+                layerHeight[z]=bottom+depth*.5f;
+                bottom+=depth;
+            }
+            layerHeight[Layers-1]=thickness+step*.5f;
+            for (int z=0;z<Layers;z++)
+            {
+                float distance=Mathf.Min(layerHeight[z],thickness-layerHeight[z]);
+                short density=(short)Mathf.RoundToInt(Mathf.Min(.22f,distance)*Units);
+                Array.Fill(intact,density,z*Slab,Slab);
+            }
+        }
+
         private Part MakePart(bool volume,Part part=null)
         {
             var obj=new GameObject(volume ? "Carved ice" : "Snow") { layer=LayerMask.NameToLayer("SurfaceIce") };
@@ -254,7 +306,7 @@ namespace LittlePlanet.PlanetSystem
             var renderer=obj.AddComponent<MeshRenderer>();
             renderer.sharedMaterial=material;
             renderer.shadowCastingMode=ShadowCastingMode.Off;
-            part??=new Part();
+            part??=new Part(pendingColliders);
             part.mesh=mesh;
             part.renderer=renderer;
             part.collider=collider;
@@ -291,7 +343,7 @@ namespace LittlePlanet.PlanetSystem
         private Part Activate(int id)
         {
             if (edits.TryGetValue(id,out var part)) return part;
-            part=new Part {field=(short[])intact.Clone()};
+            part=new Part(pendingColliders) {field=(short[])intact.Clone()};
             edits.Add(id,part);
             return part;
         }
@@ -315,7 +367,7 @@ namespace LittlePlanet.PlanetSystem
                     for (int z=0;z<Layers;z++)
                     {
                         int k=z*Slab+y*Width+x;
-                        float h=(z-.5f)*thickness/Cells;
+                        float h=layerHeight[z];
                         grid.points[k]=col.At(h);
                         grid.uv[k]=new Vector2(thickness-h,col.edge);
                     }
@@ -344,7 +396,7 @@ namespace LittlePlanet.PlanetSystem
                     changed.Add(id);
                     if (Carved!=null) touchedBlocks.Add(id);
                     modified=true;
-                    melted+=weight*blocks[id].area*thickness/(Cells*Cells*Cells);
+                    melted+=weight*blocks[id].area/(Cells*Cells);
                 }
             }
             removed+=melted;
@@ -357,6 +409,13 @@ namespace LittlePlanet.PlanetSystem
             if (Clear(id)) { weight=0; return false; }
             var points=Grid(id).points;
             float radiusSquared=radius*radius;
+            // A small burner otherwise stalls between two coarse samples.
+            // Test the extra radial span of each thick cell, retaining the
+            // original footprint across the surface and on fine layers.
+            float support=radius>=maxLayerDepth ? 0 : Mathf.InverseLerp(maxLayerDepth,.28f,radius)*.5f;
+            float outer=radius+support*(maxLayerDepth-layerDepth[1]);
+            float outerSquared=outer*outer;
+            var axis=support>0 ? p.normalized : Vector3.zero;
             short[] field=edits.TryGetValue(id,out var part) ? part.field : intact;
             weight=0;
             bool touched=false, geometry=false;
@@ -365,7 +424,15 @@ namespace LittlePlanet.PlanetSystem
                 ref readonly var point=ref points[k];
                 float dx=point.x-p.x,dy=point.y-p.y,dz=point.z-p.z;
                 float d2=dx*dx+dy*dy+dz*dz;
-                if (d2>radiusSquared) continue;
+                if (d2>outerSquared) continue;
+                if (support>0)
+                {
+                    float extra=(layerDepth[k/Slab]-layerDepth[1])*support;
+                    float radial=Mathf.Abs(dx*axis.x+dy*axis.y+dz*axis.z);
+                    float shift=Mathf.Min(extra,radial);
+                    d2=Mathf.Max(0,d2-shift*(2*radial-shift));
+                    if (d2>radiusSquared) continue;
+                }
                 if (!OpenWorld && Mathf.Abs(point.normalized.y)>latitude) continue;
                 int old=field[k];
                 int cut=Mathf.RoundToInt((Mathf.Sqrt(d2)-radius)*Units);
@@ -396,23 +463,25 @@ namespace LittlePlanet.PlanetSystem
                     int xy=k%Slab;
                     float wx=xy%Width==0 || xy%Width==Cells ? .5f : 1;
                     float wy=xy/Width==0 || xy/Width==Cells ? .5f : 1;
-                    weight+=wx*wy;
+                    weight+=wx*wy*layerDepth[k/Slab];
                 }
             }
             if (geometry) Schedule(id);
             return touched;
         }
 
-        internal void Replay(int id,Vector3 point,float radius,int heat)
+        internal void Replay(int id,Vector3 point,float radius,int heat,Vector3 end=default)
         {
             if ((uint)id>=blocks.Length) throw new InvalidDataException();
-            CarveBlock(id,point,radius,heat,out _);
+            if (heat==0) CollectSnow(id,point,end,radius);
+            else CarveBlock(id,point,radius,heat,out _);
         }
 
         private void Schedule(int id)
         {
             if (gardens.TryGetValue(id,out var soil)) QueueSoil(id,soil);
             if (edits[id].scheduled) return;
+            if (balls.Count!=0) InvalidateBallSupport(id);
             edits[id].scheduled=true;
             dirty.Enqueue(id);
         }
@@ -561,7 +630,10 @@ namespace LittlePlanet.PlanetSystem
                         var sample=Column.Mix(left,right,x,Cells);
                         // The sea and bed share the same curved grid. Comparing a
                         // chord to a perfect sphere would flood dry banks on the globe.
-                        map.Mark(sample.floor,Cells-z,z==0 && sample.bedRadius<sea);
+                        // Reserve the final level for exposed ground.
+                        float depth=thickness-layerHeight[z]-.5f*layerDepth[z];
+                        int level=z==0 ? Cells : Mathf.Clamp(Mathf.RoundToInt(depth*Cells/thickness),1,Cells-1);
+                        map.Mark(sample.floor,level,z==0 && sample.bedRadius<sea);
                     }
                 }
             }
@@ -570,11 +642,12 @@ namespace LittlePlanet.PlanetSystem
         }
 
         // Sparse runs of absolute densities support reliable retries and late join.
-        internal void WriteBlock(BinaryWriter w,int id)
+        internal void WriteBlock(BinaryWriter w,int id,bool network=false)
         {
             w.Write(id);
             if (id==ClimateRecord) { WriteClimate(w); return; }
             if (id==TreeRecord) { WriteTree(w); return; }
+            if (IsBall(id)) { WriteBall(w,balls[id-BallRecord],network); return; }
             if (id<0) { WriteSoil(w,~id); return; }
             var field=edits[id].field;
             int i=0;
@@ -595,6 +668,7 @@ namespace LittlePlanet.PlanetSystem
             int id=r.ReadInt32();
             if (id==ClimateRecord) { ReadClimate(r,inspect); return; }
             if (id==TreeRecord) { ReadTree(r); return; }
+            if (IsBall(id)) { ReadBall(r,id-BallRecord,inspect); return; }
             if (id<0) { ReadSoil(r,~id,inspect); return; }
             if ((uint)id>=blocks.Length) throw new InvalidDataException();
             var field=Activate(id).field;
@@ -615,11 +689,21 @@ namespace LittlePlanet.PlanetSystem
             if (inspect) Inspect(id);
         }
 
+        internal void UpgradeDepth()
+        {
+            Removed*=thickness/OriginalThickness;
+            // Restored bases will settle on the rebuilt colliders. Start above
+            // the new surface so even a stack on untouched snow can find it.
+            foreach (var ball in balls)
+                ball.foot+=ball.foot.normalized*(thickness-OriginalThickness);
+        }
+
         internal double Removed { get=>removed; set=>removed=value; }
 
         public void Dispose()
         {
             root.SetActive(false);
+            DisposeBalls();
             DisposeSoil();
             if (cliffs!=null) Object.Destroy(cliffs.mesh);
             foreach (var part in edits.Values) Object.Destroy(part.mesh);

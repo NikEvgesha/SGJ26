@@ -23,6 +23,8 @@ namespace LittlePlanet.PlanetSystem
         private readonly Color[] glovePalette;
         private SuitStyle? gloveStyle;
         private bool placed;
+        private float lastPoseTime;
+        internal Vector3 MarkerPosition => root.TransformPoint(Vector3.up*.235f);
         private float bob, crouch;
 
         internal SurfaceGear(Transform parent,bool local,bool station=false)
@@ -161,6 +163,9 @@ namespace LittlePlanet.PlanetSystem
 
         internal void Place(Vector3 eye,SurfacePose pose,Vector3 target,bool local=false)
         {
+            // Snap the first frame after a stall or transfer instead of crossing the terrain.
+            if (pose.received-lastPoseTime>.5f || (eye-root.localPosition).sqrMagnitude>16) placed=false;
+            lastPoseTime=pose.received;
             var forward=Vector3.ProjectOnPlane(pose.look,pose.up);
             var rotation=Quaternion.LookRotation(forward,pose.up);
             float blend=placed && !local ? 1-Mathf.Exp(-18*Time.deltaTime) : 1;
@@ -171,7 +176,8 @@ namespace LittlePlanet.PlanetSystem
             float pitch=Vector3.SignedAngle(forward,pose.look,Vector3.Cross(pose.up,forward));
             crouch=Mathf.Lerp(crouch,pose.crouch,blend);
             suit.Apply(local?SuitStyle.Current:pose.style);
-            suit.Pose(delta.magnitude/root.localScale.x,pitch,gun,crouch);
+            if (gun!=null && gun.gameObject.activeSelf==pose.usingBall) gun.gameObject.SetActive(!pose.usingBall);
+            suit.Pose(delta.magnitude/root.localScale.x,pitch,pose.usingBall ? null : gun,crouch);
             placed=true;
             if (gun!=null) Fire(pose.firing && (local || Time.unscaledTime-pose.received<.24f),target);
         }

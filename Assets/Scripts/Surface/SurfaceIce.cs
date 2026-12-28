@@ -21,6 +21,18 @@ namespace LittlePlanet.PlanetSystem
             return tr.InverseTransformPoint(hit.point).magnitude;
         }
 
+        // The ball follows the local floor, including inside caves. A centre
+        // ray fits the narrow track better than the player's two-foot support.
+        internal Vector3 SnowFloor(Vector3 up,float feet)
+        {
+            var tr=planet.transform;
+            float top=feet+.68f;
+            if (Physics.Raycast(tr.TransformPoint(up*top),-tr.TransformDirection(up),out var hit,
+                thickness+1.6f,IceVolume.Mask,QueryTriggerInteraction.Ignore))
+                return up*(top-hit.distance);
+            return up*Bed(up);
+        }
+
         // Only landing searches from above the mantle. A cave walker must find
         // support from the feet, never from outside the roof.
         internal float Ground(Vector3 up)
@@ -32,6 +44,17 @@ namespace LittlePlanet.PlanetSystem
             float y=Support(up,start,bed,true);
             while (y<start && !CanStand(up,y)) y+=.04f;
             return y;
+        }
+
+        // A late joiner should see a host in a tunnel from inside the tunnel.
+        // Test the floor at their level before falling back to the outer surface.
+        internal bool TryLandBeside(SurfacePose host,Vector3 up,out float feet)
+        {
+            feet=Support(up,host.height+Step,Bed(up));
+            if (Mathf.Abs(feet-host.height)>.45f || !CanStand(up,feet)) return false;
+            var tr=planet.transform;
+            return !Physics.Linecast(tr.TransformPoint(host.Eye),tr.TransformPoint(up*(feet+EyeHeight)),
+                IceVolume.Mask,QueryTriggerInteraction.Ignore);
         }
 
         private float Support(Vector3 up,float feet,float bed,bool landing=false)
@@ -84,7 +107,6 @@ namespace LittlePlanet.PlanetSystem
                 feet=y;
             }
             float support=Support(up,feet+.035f,Bed(up));
-            // A jump can clear the full mantle through an open shaft.
             // Sweep the head so even a one-cell roof can stop the ascent.
             if (jump && falling==0 && (feet<=support+.025f || !CanStand(up,feet-.03f,crouch))) falling=-7;
             float drop=dt*(falling+5*dt);

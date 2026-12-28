@@ -14,6 +14,7 @@ namespace LittlePlanet.UI
         private EclipseGlyph reticle;
         private GameObject lobbyPanel, endScreen;
         private bool lobbyOpen;
+        private CrewMarkers crewMarkers;
         private TMP_Text crewStatus, countdown, roster, feedback;
         private RectTransform clockPanel;
         private TMP_Text readyCount, personalIce, personalGrowth, shiftForecast;
@@ -59,6 +60,7 @@ namespace LittlePlanet.UI
             surface=planet.GetComponent<SurfaceSession>();
             run=Expedition.Current;
             var steam=surface.Steam;
+            crewMarkers=new CrewMarkers(root,font,steam);
             crewStatus=Label(root,TopRight,-304,-74,470,22,"",TextAlignmentOptions.Right,3);
             // A short, dark backing keeps the clock legible against sunlit ice.
             // Only the longer landing messages need the wider panel.

@@ -12,7 +12,7 @@ namespace LittlePlanet.UI
         private FieldStudio toolStudio;
         private readonly ToolSlot[] toolSlots=new ToolSlot[FieldGuide.Count];
         private RectTransform toolOverlay,toolBar;
-        private TMP_Text cycleHelp,duoHelp,walkHelp,runHelp;
+        private TMP_Text cycleHelp,duoHelp,walkHelp,runHelp,snowHelp;
         private EclipseGlyph aimMode;
         private float surfaceHudWidth;
         private int shownTool=-1;
@@ -56,7 +56,8 @@ namespace LittlePlanet.UI
             cycleHelp=Label(toolOverlay,left,225,104,330,19,"Колесо мыши   ·   сменить инструмент",TextAlignmentOptions.Left);
             walkHelp=Label(toolOverlay,left,258,68,396,17,"WASD  движение     Пробел  прыжок",TextAlignmentOptions.Left,2);
             runHelp=Label(toolOverlay,left,258,41,396,17,"Shift  бег     Ctrl  присесть     C  камера",TextAlignmentOptions.Left,2);
-            walkHelp.color=runHelp.color=Halo;
+            snowHelp=Label(toolOverlay,left,258,142,396,17,"B  снежный шар     V  поднять",TextAlignmentOptions.Left,2);
+            snowHelp.color=walkHelp.color=runHelp.color=Halo;
             duoHelp=Label(toolOverlay,new(1,0),-222,99,320,19,"",TextAlignmentOptions.Right);
             duoHelp.enabled=false;
             hint.enableAutoSizing=true;
@@ -92,6 +93,7 @@ namespace LittlePlanet.UI
             }
             cycleHelp.text=compact ? "Колесо мыши   ·   выбор" : "Колесо мыши   ·   сменить инструмент";
             Place(cycleHelp,true,compact ? 94 : 104);
+            Place(snowHelp,true,compact ? 61 : 140);
             Place(duoHelp,false,compact ? 111 : 99);
             Place(scannerHint,false,compact ? 78 : 54);
             hint.rectTransform.anchoredPosition=new Vector2(0,30);
@@ -121,6 +123,7 @@ namespace LittlePlanet.UI
                 duoHelp.color=accent;
                 duoHelp.text=wet ? "Полив    ·    ПКМ  нагрев" : "Нагрев    ·    ПКМ  полив";
             }
+            aimMode.enabled=snowHelp.enabled=!surface.UsingBall;
             aimMode.color=surface.CanHeat ? accent : Muted;
             reticle.color=surface.Firing ? accent : surface.CanHeat ? Color.white : Muted;
             for (int i=0;i<toolSlots.Length;i++)

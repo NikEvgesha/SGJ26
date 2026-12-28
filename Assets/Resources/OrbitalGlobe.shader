@@ -19,6 +19,7 @@ Shader "LittlePlanet/OrbitalGlobe"
             SAMPLER(sampler_MeltMap);
             CBUFFER_START(UnityPerMaterial)
                 float _ShowMelt;
+                float _MenuGlobe;
             CBUFFER_END
             struct V { float4 clip:SV_POSITION; float3 p:TEXCOORD0; float3 world:TEXCOORD1; float2 uv:TEXCOORD2; };
             V Vert(float3 p:POSITION,float2 uv:TEXCOORD0)
@@ -57,6 +58,19 @@ Shader "LittlePlanet/OrbitalGlobe"
                 float frost=smoothstep(.35,.68,field+.26*abs(p.y));
                 float fissure=smoothstep(.007,.032,abs(field-.455));
                 float seam=smoothstep(0,.044+fwidth(i.uv.x),i.uv.x);
+                if (_MenuGlobe>0)
+                {
+                    half3 ice=lerp(half3(.035,.25,.44),half3(.86,.95,1),frost);
+                    ice*=lerp(.72,1,fissure)*lerp(.83,1,seam)*(.88+.17*i.uv.y);
+                    // The title camera looks across the terminator towards the rising sun.
+                    float day=dot(n,normalize(float3(-.84,.58,.36)));
+                    float dawn=pow(saturate(dot(n,normalize(float3(-.91,.42,0)))),5);
+                    half3 shade=lerp(half3(.003,.012,.038),half3(.28,.55,.91),smoothstep(-.12,.66,day));
+                    shade+=half3(.96,.36,.065)*smoothstep(.37,.88,day);
+                    half3 lit=ice*shade+half3(.001,.004,.012);
+                    lit+=half3(1,.36,.08)*dawn*(.48*pow(edge,3)+1.55*pow(edge,14));
+                    return half4(lit,1);
+                }
                 half4 region=RegionWeights(p);
                 half3 ice=lerp(half3(.035,.25,.44),RegionalFrost(region,p.y),frost);
                 ice*=lerp(.72,1,fissure)*lerp(.83,1,seam)*(.88+.17*i.uv.y);

@@ -105,13 +105,13 @@ namespace LittlePlanet.PlanetSystem
             for(int id=offsets[tile];id<offsets[tile+1];id++)
             {
                 if(!edits.TryGetValue(id,out var part)) continue;
-                int weight=0;
+                double weight=0;
                 for(int j=Slab;j<Samples-Slab;j++) if(part.field[j]<0)
                 {
                     int x=j%Width,y=j%Slab/Width;
-                    weight+=(x==0 || x==Cells ? 1 : 2)*(y==0 || y==Cells ? 1 : 2);
+                    weight+=layerDepth[j/Slab]*(x==0 || x==Cells ? 1 : 2)*(y==0 || y==Cells ? 1 : 2);
                 }
-                left-=weight*(double)blocks[id].area*thickness/(4*Cells*Cells*Cells);
+                left-=weight*blocks[id].area/(4*Cells*Cells);
             }
             return Math.Max(0,left);
         }
@@ -219,7 +219,7 @@ namespace LittlePlanet.PlanetSystem
                 }
                 // Survey stipend continues on a cleared belt, so a late ship
                 // upgrade cannot strand a crew without work or science.
-                science=25+Mathf.RoundToInt(2*Mathf.Sqrt((float)(thaw+growthKg*.5)));
+                science=lab.ScaledReward(25+Mathf.RoundToInt(2*Mathf.Sqrt((float)(thaw+growthKg*.5))));
                 lab.ApplyFleet((float)removed,science);
                 planet.Currency.SetAmount(lab.Science);
                 PublishChanges();

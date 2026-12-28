@@ -13,7 +13,7 @@ namespace LittlePlanet.PlanetSystem
     internal static class FirstTreeTests
     {
         private const string Path="Tools/Little Planet/Проверить первое дерево";
-        private const float Thickness=2.1f, Tick=.05f;
+        private const float Thickness=4.2f, Tick=.05f;
 
         [UnityEditor.MenuItem(Path,true)]
         private static bool CanRun() => Application.isPlaying;
@@ -54,8 +54,8 @@ namespace LittlePlanet.PlanetSystem
                 var changed=new HashSet<int>();
                 void Open(IceVolume ice,float radius)
                 {
-                    for (int level=7;level>=0;level--)
-                        ice.Carve(hit+hit.normalized*(Thickness*level/7),2,changed,out _,radius);
+                    for (int level=14;level>=0;level--)
+                        ice.Carve(hit+hit.normalized*(Thickness*level/14),2,changed,out _,radius);
                     ice.Flush();
                     Physics.SyncTransforms();
                     changed.Clear();

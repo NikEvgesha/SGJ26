@@ -15,7 +15,10 @@ namespace LittlePlanet.PlanetSystem
         private float zoom;
         private Pose terminalStart;
         private int lastRevision=-1, shopTab;
-        private const float ShopWidth=1480, ShopHeight=820;
+        private const float ShopWidth=1480, ShopHeight=820, ShopTabsWidth=890;
+        private static readonly string[] ShopTitles={"Инструменты","Корабль","Экипаж","Климат"};
+        private static readonly Shape[] ShopIcons={Shape.Wrench,Shape.Rocket,Shape.Crew,Shape.Wind};
+        private EclipseHud.HorizonTabs shopTabs;
         private static readonly Color Line=new(.34f,.65f,.83f,.24f);
         private static readonly Color Dim=new(.52f,.67f,.77f);
 
@@ -64,6 +67,7 @@ namespace LittlePlanet.PlanetSystem
             ReleaseBench();
             ReleaseClimateView();
             offers=null;
+            shopTabs=null;
             terminalSign.gameObject.SetActive(true);
             if (backdrop!=null) Destroy(backdrop.gameObject);
             ClearPage();
@@ -96,7 +100,8 @@ namespace LittlePlanet.PlanetSystem
             page.localScale=Vector3.one*scale;
             if (lastRevision!=link.Lab.Revision) UpdateBalance();
             if (input && keys.tabKey.wasPressedThisFrame)
-                SelectTab((shopTab+(keys.shiftKey.isPressed ? 3 : 1))%4);
+                SelectTab((shopTab+(keys.shiftKey.isPressed ? ShopTitles.Length-1 : 1))%ShopTitles.Length);
+            shopTabs.Layout(shopTab,ShopTabsWidth,Time.unscaledDeltaTime);
             if (shopTab==0)
             {
                 if (input) BenchInput(keys);
@@ -120,7 +125,11 @@ namespace LittlePlanet.PlanetSystem
             shopScience.enableAutoSizing=true;
             shopScience.fontSizeMin=19;
             shopScience.fontSizeMax=26;
-            Paint(Box(page,"Divider",0,306,1400,1),Line);
+            // Purchases and tool changes rebuild offers. Keep the horizon alive
+            // for the lifetime of the page, including mid-transition refreshes.
+            var bar=Box(page,"Workshop horizon",54,345,ShopTabsWidth,1);
+            shopTabs=new EclipseHud.HorizonTabs(bar,face,ShopTitles,ShopIcons,SelectTab,workshopAccent:Lagoon);
+            shopTabs.Layout(shopTab,ShopTabsWidth,0,true);
             Paint(Box(page,"Divider",0,-330,1400,1),Line);
             Choice("Выйти    Esc",598,-369,206,CloseTerminal,false,page);
             UpdateBalance();
@@ -144,10 +153,6 @@ namespace LittlePlanet.PlanetSystem
             offers=Box(page,"Offers",0,0,ShopWidth,ShopHeight);
             offers.gameObject.SetActive(false);
             shopScience.text="Наука    "+link.Lab.Science;
-            ShopButton("Инструменты",-245,357,232,54,()=>SelectTab(0),shopTab==0);
-            ShopButton("Корабль",-34,357,166,54,()=>SelectTab(1),shopTab==1);
-            ShopButton("Экипаж",144,357,166,54,()=>SelectTab(2),shopTab==2);
-            ShopButton("Климат",319,357,160,54,()=>SelectTab(3),shopTab==3);
             string help=shopTab switch
             {
                 3=>"A / D   Обзор зон        W / S   Выбор улучшения        Enter   Купить",
