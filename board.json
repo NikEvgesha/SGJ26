@@ -309,23 +309,7 @@
       "updated": 1798567247686
     }
   ],
-  "sessions": [
-    {
-      "id": "T15",
-      "actor": "Евгеша",
-      "sid": "fec42a9e-fe0c-40da-b4b3-f034dcbf0e8a",
-      "agent": "Codex",
-      "resources": [
-        ".gitignore",
-        "Assets/Scripts/Editor/SurfaceSteamBuild.cs",
-        "Assets/Scripts/Surface/BugReports.cs",
-        "DocsForCodex/README.md",
-        "DocsForCodex/Tasks/015-bug-reports.md"
-      ],
-      "started": 1798567139907,
-      "until": 1798568039907
-    }
-  ],
+  "sessions": [],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -998,6 +982,15 @@
       "action": "save",
       "id": "T15",
       "text": "Изменено · Отправка отчётов · настройка сборок на других компьютерах"
+    },
+    {
+      "key": "db1ecb1b-a380-4f4f-bb46-4fb9bb396c53",
+      "at": 1798567256649,
+      "actor": "Евгеша",
+      "action": "stop",
+      "id": "T15",
+      "sid": "fec42a9e-fe0c-40da-b4b3-f034dcbf0e8a",
+      "text": "Codex освободил · .gitignore, Assets/Scripts/Editor/SurfaceSteamBuild.cs, Assets/Scripts/Surface/BugReports.cs, DocsForCodex/README.md, DocsForCodex/Tasks/015-bug-reports.md"
     }
   ],
   "notes": [
