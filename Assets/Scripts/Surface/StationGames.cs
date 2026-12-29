@@ -9,11 +9,12 @@ namespace LittlePlanet.PlanetSystem
         private StationClub club;
         private ClubView pieces;
         private RectTransform matchUi,powerBar,powerFill;
-        private TMP_Text matchTitle,matchStatus,matchTip;
+        private TMP_Text matchTip;
         private static readonly string[] Tables={"Аэрохоккей","Шашки","Дартс"};
         private ClubMatch active;
         private int selected=-1;
-        private bool dartReady,charging;
+        private bool charging;
+        private RectTransform dartSight;
         private float chargeStart;
         private uint seenVersion;
         private float lastThrow;
@@ -34,7 +35,14 @@ namespace LittlePlanet.PlanetSystem
                 Caption(number,ClubMatch.Ring[i].ToString(),0,0,88,36);
             }
             archiveSign=AccessSign("МУЗЕЙ",new(-8.74f,4.211f,-2.95f),2.35f);
-            gardenSign=AccessSign("ОРАНЖЕРЕЯ",new(12.85f,5.291f,5.99f),2.87f);
+            gardenSign=AccessSign("ОРАНЖЕРЕЯ",new(12.85f,5.291f,StationClub.GardenZ-.48f),2.87f);
+            // The blade sign hangs across the approach, above jumping head height.
+            for (int side=-1;side<=1;side+=2)
+            {
+                var sign=view.ScreenPanel("Garden wayfinding",new Vector3(10.73f+side*.099f,3.96f,6.196f),
+                    Quaternion.Euler(0,-90*side,0),new Vector2(458,110),.00375f);
+                Caption(sign,"ОРАНЖЕРЕЯ",0,0,452,54,Color.white).characterSpacing=3;
+            }
             RoomSign("ШЛЮЗ   01",new(4.25f,5.154f,-9.51f),2.52f,true,true);
             RoomSign("МАСТЕРСКАЯ",new(14.32f,5.057f,3.455f),4.1f,true);
             RoomSign("ИГРОВАЯ",new(0,6.202f,6.042f),2.96f,true);
@@ -42,19 +50,23 @@ namespace LittlePlanet.PlanetSystem
             matchUi=Box(canvas,"Match",0,0,0,0);
             matchUi.anchorMin=Vector2.zero;
             matchUi.anchorMax=Vector2.one;
-            var bar=Box(matchUi,"Score",0,-57,720,94,new(.5f,1));
-            Paint(bar,Ink);
-            matchTitle=Caption(bar,"",0,20,690,21,Gold);
-            matchStatus=Caption(bar,"",0,-17,690,22);
-            var tips=Box(matchUi,"Controls",0,48,950,58,new(.5f,0));
-            Paint(tips,Ink);
-            matchTip=Caption(tips,"",0,0,922,19);
+            SetupMatchPanels();
             powerBar=Box(matchUi,"Power",0,111,412,22,new(.5f,0));
             Paint(powerBar,Ink);
             powerFill=Box(powerBar,"Strength",0,0,0,12,new(0,.5f));
             powerFill.pivot=new Vector2(0,.5f);
             Paint(powerFill,Gold);
             Paint(Box(powerBar,"Sweet spot",33,0,7,22),new Color(.3f,1,.7f));
+            dartSight=Box(matchUi,"Aim",0,0,0,0);
+            for (int i=0;i<4;i++)
+            {
+                var tick=Box(dartSight,"Tick",0,0,5,12);
+                tick.localRotation=Quaternion.Euler(0,0,90*i);
+                tick.anchoredPosition=tick.up*12;
+                Paint(tick,Ink);
+                Paint(Box(tick,"Light",0,0,2,9),Color.white);
+            }
+            dartSight.gameObject.SetActive(false);
             matchUi.gameObject.SetActive(false);
         }
 
@@ -72,12 +84,18 @@ namespace LittlePlanet.PlanetSystem
             return Caption(panel,"",0,-36,506,31,Gold);
         }
 
+        private bool museumShown,gardenShown;
         private void UpdateRoomLabels()
         {
-            archiveSign.text=club.MuseumUnlocked ? "ДОСТУП ОТКРЫТ" : "ПОСЛЕ ПЕРВОЙ СМЕНЫ";
-            gardenSign.text=club.GardenUnlocked ? "ДОСТУП ОТКРЫТ" : $"РАСТОПИТЕ {IceOcean.UnlockPercent} % ЛЬДА";
-            archiveSign.color=club.MuseumUnlocked ? Ice : Gold;
-            gardenSign.color=club.GardenUnlocked ? Ice : Gold;
+            museumShown=club.MuseumOpen;
+            gardenShown=club.GardenOpen;
+            bool archive=club.MuseumUnlocked || museumShown, garden=club.GardenUnlocked || gardenShown;
+            archiveSign.text=archive ? "ДОСТУП ОТКРЫТ" : "ПОСЛЕ ПЕРВОЙ СМЕНЫ";
+            gardenSign.text=garden ? "ДОСТУП ОТКРЫТ" : $"РАСТОПИТЕ {IceOcean.UnlockPercent} % ЛЬДА";
+            archiveSign.color=archive ? Ice : Gold;
+            gardenSign.color=garden ? Ice : Gold;
+            museumNote.text=museumShown ? "Музей открыт" : archive ? "Музей у спирали   ·   E у двери" : "Музей после первой смены";
+            gardenNote.text=gardenShown ? "Оранжерея открыта" : garden ? "Оранжерея наверху   ·   E у двери" : $"Оранжерея при {IceOcean.UnlockPercent} %";
         }
 
         private void RoomSign(string label,Vector3 position,float width,bool light=false,bool reverse=false)
@@ -94,21 +112,101 @@ namespace LittlePlanet.PlanetSystem
 
         private string GameHint(int index)
         {
+            if (index==1 && club.StoolsBusy) return "Шашки    ·    Пуфик занят";
             if (index==3) return club.Open?"E    Закрыть санузел":"E    Открыть санузел";
             if (index==StationClub.MuseumDoor)
                 return club.MuseumUnlocked ? "E    Открыть музей" : "Музей после первой смены";
             if (index==StationClub.GardenDoor)
                 return club.GardenUnlocked ? "E    Открыть оранжерею" : $"Растопите {IceOcean.UnlockPercent} % льда";
             var game=club.Games[index];
-            if (game.Seats[1]!=ClubMatch.Empty) return Tables[index]+"   ·   Занято";
-            if (game.Seats[0]!=ClubMatch.Empty) return "E    Вступить   ·   "+Tables[index];
-            return "E    "+Tables[index]+(club.Solo?"   ·   Тренировка":"   ·   1 на 1");
+            if (game.Waiting) return "E    Вступить    ·    "+Tables[index]+"    ·    1 / 2";
+            if (game.Seats[1]!=ClubMatch.Empty)
+                return $"E    Смотреть    ·    {Tables[index]}    {game.ScoreFor(0)} : {game.ScoreFor(1)}";
+            return "E    "+Tables[index]+"    ·    Выбор режима";
+        }
+
+        private bool choosing,watching;
+        private float requestedAt;
+        private void OpenTable(int index)
+        {
+            if (index==1 && club.StoolsBusy) return;
+            var game=club.Games[index];
+            if (game.Waiting)
+            {
+                club.Request(index,ClubAction.Join);
+                return;
+            }
+            FocusGame(game,0);
+            watching=game.Seats[1]!=ClubMatch.Empty;
+            sideCamera=watching && game.Game!=Table.Darts;
+            choosing=!watching;
+            if (choosing) ShowModes(game);
+        }
+
+        private void PickMode(bool pair)
+        {
+            if (!choosing || active==null || active.Seats[0]!=ClubMatch.Empty || pair && club.Solo) return;
+            if (!link.Leader) crew.Tick(deckEye,yaw,deckCrouch,true);
+            club.Request((int)active.Game,pair ? ClubAction.Join : ClubAction.Practice);
+            requestedAt=Time.unscaledTime;
+        }
+
+        private void ExitTable()
+        {
+            if (active!=null && active.Seat(club.Me)>=0)
+            {
+                club.Request((int)active.Game,ClubAction.Leave);
+                if (!link.Leader) { leavingTable=active; requestedAt=Time.unscaledTime; }
+            }
+            CloseGame();
+        }
+
+        private ClubMatch leavingTable;
+        private bool AtTable(Keyboard keys,ClubMatch game)
+        {
+            if (leavingTable!=null)
+            {
+                if (game==leavingTable && Time.unscaledTime-requestedAt<1) return true;
+                leavingTable=null;
+            }
+            if (game==null && active==null) return false;
+            bool input=!steam.OverlayActive && Application.isFocused && keys!=null;
+            if (input && keys.escapeKey.wasPressedThisFrame)
+            {
+                if (active!=null) ExitTable();
+                else if (game!=null) club.Request((int)game.Game,ClubAction.Leave);
+                return true;
+            }
+            if (game!=null)
+            {
+                if (page!=null) ClearPage();
+                if (active!=game || choosing || watching) FocusGame(game,game.Seat(club.Me));
+                UpdateGame(keys,game);
+            }
+            else if (showingResult)
+            {
+                // Keep my own result readable even when the other player has already left.
+                AnimateResult();
+            }
+            else if (choosing)
+            {
+                if (active.Seats[0]!=ClubMatch.Empty) CloseGame();
+                else if (input && Time.unscaledTime-requestedAt>.3f)
+                {
+                    if (keys.digit1Key.wasPressedThisFrame || keys.numpad1Key.wasPressedThisFrame) PickMode(false);
+                    if (keys.digit2Key.wasPressedThisFrame || keys.numpad2Key.wasPressedThisFrame) PickMode(true);
+                }
+            }
+            else if (watching && active.Seats[1]!=ClubMatch.Empty) UpdateGame(keys,active);
+            else CloseGame();
+            return true;
         }
 
         private void CloseGame()
         {
+            seatedSuit?.LeaveFurniture();
             active=null;
-            pieces.HoldDart(false,0);
+            choosing=watching=showingResult=false;
             matchUi.gameObject.SetActive(false);
             deckHeader.gameObject.SetActive(true);
             footHud.gameObject.SetActive(true);
@@ -120,32 +218,32 @@ namespace LittlePlanet.PlanetSystem
 
         private void FocusGame(ClubMatch game,int side)
         {
+            sideCamera=false;
+            intro=game.Game==Table.Checkers && game.Seat(club.Me)>=0 ? 1.38f : 0;
             active=game;
+            choosing=watching=showingResult=false;
+            requestedAt=-10;
+            ResetMatchPanels();
             playerView.Hide();
             crew.Visible(false);
             footHud.gameObject.SetActive(false);
             deckHeader.gameObject.SetActive(false);
             matchUi.gameObject.SetActive(true);
-            charging=dartReady=false;
+            charging=false;
             selected=-1;
             seenVersion=uint.MaxValue;
             lastThrow=-10;
             Cursor.lockState=CursorLockMode.None;
             Cursor.visible=true;
-            var cam=view.Camera;
-            if (game.Game==Table.Darts)
-            {
-                cam.transform.SetPositionAndRotation(ClubView.Target+Vector3.back*2.99f,Quaternion.identity);
-                cam.fieldOfView=34;
-            }
-            else
-            {
-                bool hockey=game.Game==Table.Hockey;
-                Vector3 target=hockey?ClubView.Ice:ClubView.Board;
-                cam.transform.SetPositionAndRotation(target+Vector3.up*(hockey?2.40f:1.62f),
-                    Quaternion.Euler(90,side==0?0:180,0));
-                cam.fieldOfView=hockey?91:55;
-            }
+            if (game.Game==Table.Darts) DartCamera(game,game.Seat(club.Me));
+            else TableCamera(game,side,false);
+        }
+
+        private void ShowDartSight(Vector2 aim)
+        {
+            var v=view.Camera.WorldToViewportPoint(ClubView.Target+(Vector3)Vector2.ClampMagnitude(aim,.76f));
+            dartSight.anchoredPosition=Vector2.Scale(new Vector2(v.x-.5f,v.y-.5f),matchUi.rect.size);
+            dartSight.gameObject.SetActive(true);
         }
 
         private void UpdateGame(Keyboard keys,ClubMatch game)
@@ -153,94 +251,103 @@ namespace LittlePlanet.PlanetSystem
             var mouse=Mouse.current;
             bool input=!steam.OverlayActive && Application.isFocused && keys!=null;
             int side=game.Seat(club.Me);
-            if (active!=game) FocusGame(game,side);
             bool darts=game.Game==Table.Darts;
-            if (input && keys.escapeKey.wasPressedThisFrame)
-            {
-                club.Request((int)game.Game,ClubAction.Leave);
-                return;
-            }
+            ShowPlayers(game,keys,input);
+            if (intro>0) input=false;
             if (game.Version!=seenVersion)
             {
+                bool first=seenVersion==uint.MaxValue;
                 seenVersion=game.Version;
                 selected=game.Board.Forced;
-                if (game.Throws>0) lastThrow=Time.unscaledTime;
+                if (game.Throws>0 && !game.Drawing && game.Delay>0) lastThrow=Time.unscaledTime;
                 for (int i=0;i<2;i++)
                 {
                     var id=game.Seats[i];
-                    players[i]=i==side?"Вы":id==ClubMatch.Bot?"Бортовой ИИ":id==ClubMatch.Empty?"…":steam.GetPersonaName(id)??"Гость";
-                    if (players[i].Length>15) players[i]=players[i].Substring(0,14)+"…";
+                    players[i]=i==side?"Вы":id==ClubMatch.Bot?"Бортовой ИИ":id==ClubMatch.Empty?"Свободно":
+                        steam.GetPersonaName(id)??"Игрок "+(i+1);
                 }
+                UpdateScores(game,side,first);
             }
-            pieces.HoldDart(darts && dartReady && game.Playing && game.Turn==side,side);
             powerBar.gameObject.SetActive(false);
-            matchTitle.text=Tables[(int)game.Game]+"     /     "+(darts?"10 бросков каждому":game.Game==Table.Hockey?"до 10 голов":"светлые начинают");
-            string status=game.Game==Table.Checkers ? $"Светлые   {players[0]}        ·        Тёмные   {players[1]}" :
-                $"{players[0]}    {game.Points[0]}    :    {game.Points[1]}    {players[1]}";
-            matchStatus.text=status;
+            dartSight.gameObject.SetActive(false);
+            bool aiming=darts && game.Playing && side==game.Turn && game.Drawing && game.Delay<=0 && !pickupView;
+            if (darts) Cursor.visible=!aiming;
             if (game.Result>=0)
             {
-                matchTitle.text=game.Result==2?"Ничья":game.Result==side?"Победа!":"Победил "+players[1-side];
-                matchTip.text="Матч окончен     ·     Esc   Вернуться к экипажу";
+                AnimateResult();
                 return;
             }
             if (!game.Playing)
             {
-                matchStatus.text="Свободно второе место";
-                matchTip.text="Напарник нажимает E у игры    ·    T   Играть с ИИ    ·    Esc   Выйти";
+                AnimateWaiting();
                 if (input && keys.tKey.wasPressedThisFrame) club.Request((int)game.Game,ClubAction.Practice);
                 return;
             }
-
+            AnimateScores(game);
+            if (watching)
+            {
+                matchTip.text="Наблюдение     ·     "+(game.Game==Table.Hockey?"Матч идёт":"Ходит "+players[darts?game.Thrower:game.Turn])+"     ·     C   Вид     ·     Esc   Выйти";
+                return;
+            }
             input&=mouse!=null;
             Ray ray=view.Camera.ScreenPointToRay(mouse==null?Vector2.zero:mouse.position.ReadValue());
             var plane=darts?new Plane(Vector3.back,ClubView.Target):
                 new Plane(Vector3.up,game.Game==Table.Checkers?ClubView.Board:ClubView.Ice);
-            if (!plane.Raycast(ray,out float distance)) return;
-            var p=ray.GetPoint(distance);
+            if (!plane.Raycast(ray,out float distance) && !(darts && pickupView)) return;
+            var p=darts && pickupView ? ClubView.Target : ray.GetPoint(distance);
             if (game.Game==Table.Hockey)
             {
-                matchTip.text=(side==0?"Вы играете красной битой":"Вы играете синей битой")+"    ·    Двигайте мышью на своей половине    ·    Esc   Выйти";
+                matchTip.text=(side==0?"Красная бита":"Синяя бита")+"    ·    Мышь на своей половине    ·    C   Вид    ·    Esc   Выйти";
                 p-=ClubView.Ice;
                 if (input) club.Request(0,ClubAction.Aim,new Vector2(p.x,p.z));
                 return;
             }
-            if (darts && Time.unscaledTime-lastThrow<1.1f)
-                matchTitle.text=(game.Last==0?"Промах":"Попадание   +"+game.Last)+"     ·     "+game.Throws+" / 20";
             if (game.Turn!=side)
             {
-                matchTip.text="Ход соперника     ·     Esc   Выйти";
+                matchTip.text="Ход соперника     ·     C   Вид     ·     Esc   Выйти";
                 return;
             }
             if (!input) charging=false;
             if (darts)
             {
-                if (game.Delay>0) { matchTip.text="Смена игрока    ·    Esc   Выйти";return; }
-                int left=10-game.Throws/2;
-                if (!dartReady)
+                if (game.Delay>0)
                 {
-                    matchTip.text=$"Ваш бросок    ·    E   Взять дротик    ·    Осталось {left}    ·    Esc   Выйти";
-                    if (input && keys.eKey.wasPressedThisFrame) dartReady=true;
+                    charging=false;
+                    matchTip.text=(game.Drawing?"Бросок":"Смена игрока")+"    ·    C   Вид    ·    Esc   Выйти";
                     return;
                 }
+                Vector2 aim=p-ClubView.Target;
+                int left=ClubMatch.DartsPerPlayer-game.Throws/2;
+                if (!game.Drawing)
+                {
+                    matchTip.text=$"E   Взять дротик    ·    Осталось {left}    ·    C   Вид    ·    Esc   Выйти";
+                    if (input && keys.eKey.wasPressedThisFrame) club.Request(2,ClubAction.TakeDart,aim);
+                    return;
+                }
+                if (pickupView)
+                {
+                    matchTip.text="Берём дротик";
+                    charging=false;
+                    return;
+                }
+                ShowDartSight(aim);
                 powerBar.gameObject.SetActive(true);
-                matchTip.text="Мышь   прицел    ·    Зажмите ЛКМ и отпустите на метке    ·    Esc   Выйти";
-                matchTitle.text=$"Дартс     /     Бросок   {11-left} из 10";
-                if (input && mouse.leftButton.wasPressedThisFrame) { charging=true; chargeStart=Time.unscaledTime; }
+                matchTip.text="Мышь   Прицел    ·    Зажмите ЛКМ и отпустите на метке    ·    C   Вид    ·    Esc   Выйти";
+                if (input && !charging && mouse.leftButton.isPressed) { charging=true; chargeStart=Time.unscaledTime; }
                 float force=charging?Mathf.PingPong((Time.unscaledTime-chargeStart)*.93f,1):0;
                 powerFill.sizeDelta=new Vector2(412*force,12);
                 if (charging && mouse.leftButton.wasReleasedThisFrame)
                 {
-                    p-=ClubView.Target;
-                    club.Request(2,ClubAction.Throw,new Vector2(p.x,p.y),force);
-                    dartReady=charging=false;
+                    club.Request(2,ClubAction.Throw,aim,force);
+                    charging=false;
                 }
+                else if (input) club.Request(2,ClubAction.Aim,aim,force);
                 return;
             }
             var board=game.Board;
             matchTip.text=(board.Forced>=0?"Продолжайте взятие":board.Moves.Count>0 && board.Moves[0].take>=0?"Взятие обязательно":"Ваш ход")+
-                "     ·     ЛКМ   Шашка и клетка     ·     Esc   Выйти";
-            if (!input || !mouse.leftButton.wasPressedThisFrame) return;
+                "     ·     ЛКМ   Шашка и клетка     ·     C   Вид     ·     Esc   Выйти";
+            if (!input || pieces.Moving || !mouse.leftButton.wasPressedThisFrame) return;
             p-=ClubView.Board;
             int x=Mathf.FloorToInt(p.x/.145f+4), y=Mathf.FloorToInt(p.z/.145f+4);
             if ((uint)x>=8 || (uint)y>=8) return;

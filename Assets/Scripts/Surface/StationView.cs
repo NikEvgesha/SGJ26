@@ -153,7 +153,7 @@ namespace LittlePlanet.PlanetSystem
         internal RectTransform TerminalScreen() =>
             ScreenPanel("Research terminal",Terminal,TerminalAngle,new(560,340),.003f*TerminalScale);
 
-        private RectTransform ScreenPanel(string title,Vector3 position,Quaternion angle,Vector2 size,float scale)
+        internal RectTransform ScreenPanel(string title,Vector3 position,Quaternion angle,Vector2 size,float scale)
         {
             var screen=new GameObject(title,typeof(RectTransform),typeof(Canvas));
             var rect=(RectTransform)screen.transform;
@@ -191,9 +191,9 @@ namespace LittlePlanet.PlanetSystem
         }
 
         internal bool DoorOpen;
-        internal bool CanWalk(Vector3 p) => FloorClear(p,museum.Clear,garden.Clear,DoorOpen);
+        internal bool CanWalk(Vector3 p,float rise=0) => FloorClear(p,museum.Clear,garden.Clear,DoorOpen,rise);
 
-        internal static bool FloorClear(Vector3 p,bool museumClear,bool gardenClear,bool washroomClear)
+        internal static bool FloorClear(Vector3 p,bool museumClear,bool gardenClear,bool washroomClear,float rise=0)
         {
             if (!WithinDeck(p)) return false;
             float a=Mathf.Abs(p.x), z=p.z;
@@ -218,17 +218,24 @@ namespace LittlePlanet.PlanetSystem
                     (z>1.86f && p.x>7 && p.x<9) || (z>2.61f && a>7)) return false;
                 if (Inside(12.12f,2.85f,.81f,.86f) || Inside(18.83f,2.11f,.83f,.812f) || Inside(-18.9f,2,.83f,.812f)) return false;
             }
-            if (p.x>5.815f && Mathf.Abs(z-6.47f)<.52f &&
+            if (p.x>5.815f && Mathf.Abs(z-StationClub.GardenZ)<.52f &&
                 (!gardenClear || Mathf.Abs(p.x-12.85f)>1.27f)) return false;
+            // Rounded door posts project past the observation windows.
+            if (z>StationClub.GardenZ-.82f && z<StationClub.GardenZ &&
+                Mathf.Abs(Mathf.Abs(p.x-12.85f)-1.92f)<.53f) return false;
+            if ((new Vector2(p.x-18.812f,z-5.658f)).sqrMagnitude<.765f*.765f) return false;
             if (z>=6)
             {
                 if (Mathf.Abs(a-5.75f)<.51f || Inside(-5.08f,6.94f,.64f,.64f) || Inside(5.08f,6.94f,.64f,.64f) || (a>4.21f && a<5.78f && Mathf.Abs(z-11.48f)<.69f)) return false;
-                if (Inside(0,9.35f,1.35f,2.1f) || Inside(3.85f,9,.94f,1.64f) ||
-                    Inside(-4.52f,9.66f,1.1f,.98f) || Inside(3.45f,12.47f,2.69f,1.05f)) return false;
-                if (p.x< -8 && p.x> -17.48f && (z>12.03f || z>7.61f && z<10.71f)) return false;
+                if (Inside(0,9.35f,1.35f,2.1f) || StationSeats.TableBlocks(p) ||
+                    StationSeats.Height(p)>rise) return false;
+                // Keep the round lamp table separate from the sofa so the aisle behind the goal stays open.
+                var lamp=new Vector2(p.x-1.31f,z-12.54f);
+                if (lamp.sqrMagnitude<.68f*.68f) return false;
+                if (p.x< -8 && p.x> -17.48f && z>12.03f) return false;
                 if (z>11.24f && p.x> -8.22f && p.x< -5.8f && (Mathf.Abs(p.x+6.87f)>.45f || z>12.55f || !washroomClear && Mathf.Abs(z-11.85f)<.25f)) return false;
                 if (Inside(-18.17f,12.91f,.76f,.76f)) return false;
-                for (int i=0;i<4;i++) if (Inside(8.3f+3*i,10.8f,1.04f,2.97f)) return false;
+                for (int i=0;i<4;i++) if (Inside(8.3f+3*i,11.235f,1.04f,2.535f)) return false;
             }
             if (p.x<.35f && p.x> -4.52f && z< -9.09f) return false;
             Vector3 screen=Quaternion.Inverse(monitorAngle)*(p-monitor);

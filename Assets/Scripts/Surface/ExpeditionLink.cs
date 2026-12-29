@@ -98,6 +98,8 @@ namespace LittlePlanet.PlanetSystem
         private bool arrived;
         public ulong LobbyId => transport.LobbyId;
         public ulong LocalPeerId => transport.LocalPeerId;
+        internal int? PeerPingMilliseconds(ulong peer) =>
+            (transport as PlanetSteamSession)?.PeerPingMilliseconds(peer);
         public bool IsHost => transport.IsHost;
         public IReadOnlyCollection<ulong> ConnectedPeers => ready;
         public event Action<ulong,byte[]> Received;

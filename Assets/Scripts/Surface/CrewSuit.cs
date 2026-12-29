@@ -5,7 +5,7 @@ namespace LittlePlanet.PlanetSystem
 {
     // The two silhouettes share the rig root, neck and torso. Their joints sit at
     // different shoulder, elbow and ankle positions in the FBX rest pose.
-    internal sealed class CrewSuit
+    internal sealed partial class CrewSuit
     {
         private readonly Transform body,chest,head;
         private readonly Material finish;
@@ -26,7 +26,7 @@ namespace LittlePlanet.PlanetSystem
             }
         }
 
-        private sealed class Chain
+        private sealed partial class Chain
         {
             internal readonly Transform Shoulder,Elbow,Hand;
             private readonly Transform thigh,calf,ankle;
@@ -141,6 +141,7 @@ namespace LittlePlanet.PlanetSystem
             head.rotation=facing*Quaternion.Euler(Mathf.Clamp(pitch*.45f,-18,23),0,0);
             left.Shoulder.rotation=facing*Quaternion.Euler(20*swing-8*crouch,0,0);
             left.Elbow.rotation=facing*Quaternion.Euler(20*swing-17*stride-23*crouch,0,0);
+            left.Hand.localRotation=Quaternion.identity;
             if (burner==null)
             {
                 right.Shoulder.rotation=facing*Quaternion.Euler(-20*swing-8*crouch,0,0);

@@ -14,6 +14,9 @@ namespace LittlePlanet.PlanetSystem
         internal static void CheckRoutes()
         {
             CheckApproach();
+            CheckHockeyAisle();
+            CheckSeatsAndBacks();
+            CheckGardenWalk();
             var report=new StringBuilder("Маршруты корабля. До первого действия, без поворота и меню.");
             float sprint=WalkSpeed*FpsInput.Speed(true,0,1);
             void Record(string goal,float metres) =>
@@ -91,6 +94,55 @@ namespace LittlePlanet.PlanetSystem
                 }
             }
             Debug.Log(report.ToString());
+        }
+
+        private static void CheckGardenWalk()
+        {
+            bool Clear(float x,float z,bool open=false) =>
+                StationView.FloorClear(new Vector3(x,2.61f,z),false,open,false);
+            for (int x=64;x<=179;x++)
+            for (int z=46;z<=64;z++)
+                if (!Clear(x*.1f,z*.1f))
+                    throw new InvalidOperationException($"Преграда в проходе к оранжерее {x*.1f}, {z*.1f}");
+            if (Clear(18.812f,5.658f) || Clear(9,StationClub.GardenZ,true) || Clear(12.85f,StationClub.GardenZ))
+                throw new InvalidOperationException("Можно пройти сквозь кашпо, окно или закрытую дверь");
+            for (int z=55;z<130;z++)
+                if (!Clear(12.85f,z*.1f,true)) throw new InvalidOperationException("Центральный проход перекрыт");
+            for (int x=66;x<=189;x++)
+                if (!Clear(x*.1f,8.25f,true)) throw new InvalidOperationException("Проход перед грядками перекрыт");
+        }
+
+        private static void CheckSeatsAndBacks()
+        {
+            for (int i=0;i<StationSeats.All.Length;i++)
+            {
+                var seat=StationSeats.All[i];
+                float top=i<2?StationSeats.Stool:StationSeats.Bench;
+                bool Clear(Vector3 p,float rise) => StationView.FloorClear(p,false,false,false,rise);
+                var p=seat.Base;
+                if (Clear(p,0) || !Clear(p,top) || StationSeats.Height(p)!=top)
+                    throw new InvalidOperationException($"Недоступно сиденье {i}");
+                if (i<2) continue;
+                p.z+=.65f;
+                if (Clear(p,top) || !Clear(p,StationSeats.Back) || StationSeats.Height(p)!=StationSeats.Back)
+                    throw new InvalidOperationException($"Недоступна спинка {i}");
+            }
+            if (StationView.FloorClear(ClubView.Board,false,false,false,StationSeats.Back))
+                throw new InvalidOperationException("Можно пройти через стол для шашек");
+        }
+
+        private static void CheckHockeyAisle()
+        {
+            bool Clear(float x,float z) => StationView.FloorClear(new Vector3(x,0,z),false,false,false);
+            // Cross from darts to checkers, including the wider gap directly beside the lamp.
+            for (int i=-40;i<=60;i++)
+            {
+                float x=i*.05f;
+                if (!Clear(x,11.5f) || !Clear(x,11.6f) || (x<=1.5f && !Clear(x,11.8f)))
+                    throw new InvalidOperationException($"Перекрыт проход за аэрохоккеем при x={x}");
+            }
+            if (Clear(0,11.1f) || Clear(1.31f,12.2f) || Clear(2.5f,12.1f))
+                throw new InvalidOperationException("Можно пройти сквозь аэрохоккей, тумбочку или диван");
         }
 
         private static void CheckApproach()

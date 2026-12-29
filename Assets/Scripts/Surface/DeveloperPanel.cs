@@ -29,7 +29,9 @@ namespace LittlePlanet.PlanetSystem
         private DeveloperBalance draft;
         private static readonly Color Ink=new(.035f,.072f,.111f),Card=new(.072f,.138f,.195f),
             Muted=new(.65f,.78f,.87f), Cyan=new(.37f,.92f,.97f), Gold=new(1,.79f,.50f);
-        private static readonly string[] Pages={"Экипаж","Инструменты","Исследования","Планета"};
+        private static readonly string[] Pages={"Экипаж","Инструменты","Исследования","Планета","База"};
+        private StationClub stationClub;
+        private bool museumOpen,gardenOpen;
 
         private void Awake()
         {
@@ -76,6 +78,7 @@ namespace LittlePlanet.PlanetSystem
                 {
                     var station=FindFirstObjectByType<StationScene>();
                     if(station==null || !station.CanOpenDeveloperPanel) return;
+                    stationClub=station.DeveloperClub;
                 }
                 // The inactive planet keeps its results screen until the next shift.
                 else if(run.Surface.MenuOpen) return;
@@ -87,6 +90,8 @@ namespace LittlePlanet.PlanetSystem
                 Cursor.lockState=CursorLockMode.None;
                 Cursor.visible=true;
                 if(revision!=link.Lab.Revision) Refresh("Баланс обновлён экипажем");
+                if(page==4 && stationClub!=null &&
+                    (museumOpen!=stationClub.MuseumOpen || gardenOpen!=stationClub.GardenOpen)) Draw();
                 banner.text=stage==Stage.Hub ? "СТАНЦИЯ    /    ХОСТ" :
                     $"СМЕНА   {link.Shift:00}     /     {Mathf.CeilToInt(link.Remaining)} с     •     Таймер идёт";
             }
@@ -123,6 +128,7 @@ namespace LittlePlanet.PlanetSystem
             if(!open) return;
             open=false;
             closedFrame=Time.frameCount;
+            stationClub=null;
             if(window!=null) Destroy(window.gameObject);
             window=null;
         }
@@ -168,7 +174,7 @@ namespace LittlePlanet.PlanetSystem
             for(int i=0;i<Pages.Length;i++)
             {
                 int index=i;
-                Button(body,Pages[i],-396+i*264,240,258,()=>{page=index;Refresh();},page==i);
+                Button(body,Pages[i],-422+i*211,240,202,()=>{page=index;Refresh();},page==i);
             }
             Rule(196);
             Rule(-275);
@@ -178,7 +184,42 @@ namespace LittlePlanet.PlanetSystem
                 case 1: Tools(); break;
                 case 2: ResearchPage(); break;
                 case 3: World(); break;
+                case 4: BasePage(); break;
             }
+        }
+
+        private void BasePage()
+        {
+            Heading("Двери базы",151);
+            if(stage!=Stage.Hub || stationClub==null)
+            {
+                Note("Вернитесь на корабль, чтобы открыть музей и оранжерею.",83);
+                return;
+            }
+            museumOpen=stationClub.MuseumOpen;
+            gardenOpen=stationClub.GardenOpen;
+            Note("Открытые двери доступны всему экипажу до следующего вылета.",101);
+            void Room(int x,string room,string deck,string action,bool opened,bool museum)
+            {
+                var card=Box(body,x,-31,506,188,Card);
+                Label(card,room,0,52,448,25,Color.white);
+                Label(card,deck,0,13,448,18,Muted);
+                if(opened) Label(card,"Дверь открыта",0,-45,448,20,Cyan).alignment=TextAlignmentOptions.Center;
+                else Button(card,action,0,-45,448,()=>OpenRooms(museum,!museum),true);
+            }
+            Room(-268,"Музей","Нижняя палуба, слева от лестницы","Открыть музей",museumOpen,true);
+            Room(268,"Оранжерея","Верхняя палуба, справа от игровой","Открыть оранжерею",gardenOpen,false);
+            if(!museumOpen && !gardenOpen)
+                Button(body,"Открыть обе двери",0,-178,328,()=>OpenRooms(true,true));
+            Note("Номер смены и прогресс таяния льда останутся прежними.",-237);
+        }
+
+        private void OpenRooms(bool museum,bool garden)
+        {
+            if(stationClub==null || link.Target!=Stage.Hub || !run.CanTune || link.Aboard) return;
+            if(!link.Lab.Tuning.Active && !run.ApplyTest(draft,link.Duration,link.Lab.Science,0)) return;
+            stationClub.OpenForTest(museum,garden);
+            Refresh("Доступ открыт для экипажа    •    Тестовый мир без сохранения");
         }
 
         private void Crew()

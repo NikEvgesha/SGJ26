@@ -6,7 +6,7 @@ using Object=UnityEngine.Object;
 namespace LittlePlanet.PlanetSystem
 {
     // Geometry is created once per crew member. Only the local rig follows the camera.
-    internal sealed class SurfaceGear : IDisposable
+    internal sealed partial class SurfaceGear : IDisposable
     {
         private readonly Transform root, gun;
         private readonly FieldModel model;

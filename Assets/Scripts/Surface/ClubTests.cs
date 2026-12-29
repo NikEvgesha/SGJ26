@@ -55,6 +55,7 @@ namespace LittlePlanet.PlanetSystem
         {
             CheckSuitProfiles();
             CheckCrewPackets();
+            CheckSeats();
             CheckFullLobby();
             CheckRejoin();
             var board=new Draughts();
@@ -69,7 +70,7 @@ namespace LittlePlanet.PlanetSystem
             Check(board.Move(59,31,ref turn,ref result) && result==0 && board.Cells[45]==0 && board.Taken==0,"flying king chain");
             Check(ClubMatch.Score(Vector2.zero)==50 && ClubMatch.Score(new(0,.03f))==25 &&
                 ClubMatch.Score(new(0,.28f))==60 && ClubMatch.Score(new(.46f,0))==12 && ClubMatch.Score(new(.55f,0))==0,"dart rings");
-            for (int i=0;i<3;i++) Pair(i);
+            for (int i=0;i<3;i++) { Pair(i); WatchTable(i); }
             CheckDoors();
             CheckHubPurchases();
             CheckFlightPlan();
@@ -84,8 +85,9 @@ namespace LittlePlanet.PlanetSystem
                 bot.Seats[0]=1; bot.Seats[1]=ClubMatch.Bot;
                 for (int i=0;i<10;i++)
                 {
-                    Check(bot.Play(0,ClubAction.Throw,Vector2.zero,.58f),"human turn");
-                    for (int frame=0;frame<75;frame++) bot.Tick(.05f);
+                    Check(bot.Play(0,ClubAction.TakeDart,Vector2.zero,0) &&
+                        bot.Play(0,ClubAction.Throw,Vector2.zero,.58f),"human turn");
+                    for (int frame=0;frame<100;frame++) bot.Tick(.05f);
                     Check(bot.Throws==2*(i+1),"bot return");
                 }
                 Check(bot.Result>=0 && bot.Points[0]==500,"training end");
@@ -862,7 +864,7 @@ namespace LittlePlanet.PlanetSystem
         private static void CheckDoors()
         {
             const int museum=StationClub.MuseumDoor, garden=StationClub.GardenDoor;
-            Vector3 hall=new(-8.74f,1.53f,-3.75f), balcony=new(12.85f,2.61f,5.25f);
+            Vector3 hall=new(-8.74f,1.53f,-3.75f), balcony=new(12.85f,2.61f,StationClub.GardenZ-1.22f);
             Check(StationClub.Near(hall)==museum && StationClub.Near(balcony)==garden,"approach panels");
             Check(StationClub.Near(hall+Vector3.back)!=museum && StationClub.Near(balcony+Vector3.back)!=garden &&
                 StationClub.Near(hall+Vector3.forward*2)!=museum && StationClub.Near(balcony+Vector3.forward*2)!=garden,
@@ -890,6 +892,18 @@ namespace LittlePlanet.PlanetSystem
                 gc.Tick(balcony,0,0,true); g.Request(garden,ClubAction.Door);
                 h.Tick(.01f);
                 Check(!h.MuseumOpen && !h.GardenOpen && !g.MuseumOpen && !g.GardenOpen,"locked doors");
+                h.OpenForTest(true,true);
+                Check(!h.MuseumOpen && !h.GardenOpen,"test mode required");
+                var original=host.Progress;
+                Check(host.Tune(new DeveloperBalance{Active=true},host.Duration,host.Lab.Science,0),"test mode");
+                g.OpenForTest(true,true);
+                Check(!g.MuseumOpen && !g.GardenOpen,"guest cannot bypass progress");
+                h.OpenForTest(false,true); h.Tick(.01f);
+                Check(g.GardenOpen && !g.MuseumOpen && !g.Open && a.LastReliable,"only garden in test mode");
+                h.OpenForTest(true,false); h.Tick(.01f);
+                Check(g.MuseumOpen && g.GardenOpen && !g.Open && a.LastReliable,"test doors replicated");
+                Check(!h.GardenUnlocked && !h.MuseumUnlocked && host.Shift==0 &&
+                    host.Progress.Melted==original.Melted,"test doors preserve progress");
             }
             host.Go(Stage.Hub);
             Visit(1,IceOcean.UnlockFraction);
@@ -897,6 +911,7 @@ namespace LittlePlanet.PlanetSystem
             using (var g=new StationClub(guest,gc))
             {
                 Check(g.MuseumUnlocked && g.GardenUnlocked,"saved milestones");
+                Check(!h.GardenOpen && !h.MuseumOpen && !g.MuseumOpen && !g.GardenOpen,"test doors reset on arrival");
                 gc.Tick(hall,0,0,true);
                 g.Request(garden,ClubAction.Door); g.Request(museum,ClubAction.Join);
                 Check(!h.GardenOpen && !h.MuseumOpen,"wrong position or action");
@@ -917,6 +932,152 @@ namespace LittlePlanet.PlanetSystem
             using var next=new StationClub(guest,gc);
             Check(next.MuseumUnlocked && next.GardenUnlocked && !next.MuseumOpen && !next.GardenOpen,
                 "access persists but doors reset");
+        }
+
+        private static void CheckSeats()
+        {
+            var a=new Wire{LocalPeerId=1};
+            var b=new Wire{LocalPeerId=2,Other=a};
+            a.Other=b;
+            using var host=new ExpeditionLink(a,()=>1);
+            using var guest=new ExpeditionLink(b,()=>1);
+            host.Tick();host.Arrive();host.Tick();guest.Arrive();guest.Tick();
+            using var hc=new StationCrew(host,null);
+            using var gc=new StationCrew(guest,null);
+            using var h=new StationClub(host,hc);
+            using var g=new StationClub(guest,gc);
+            gc.Visible(false);
+            h.Tick(.01f);
+            void Sit(StationClub c,int i) => c.Request(1,ClubAction.Sit,new Vector2(i,0));
+            gc.Tick(new Vector3(3.45f,2.61f,11.51f),0,0,true);
+            Sit(g,5);
+            Check(h.Free(5),"chair out of reach");
+            Sit(g,3);h.Tick(.01f);
+            Check(g.Resting(2)==3 && h.Resting(2)==3 && a.LastReliable,"guest seated");
+            Sit(h,3);Sit(g,2);
+            Check(h.Resting(1)<0 && h.Free(2),"single occupancy");
+            Sit(h,2);h.Tick(.01f);
+            Check(g.Resting(1)==2,"adjacent seats");
+            g.Request(1,ClubAction.Stand);h.Request(1,ClubAction.Stand);h.Tick(.01f);
+            Check(g.Free(2) && g.Free(3),"stand up");
+            gc.Tick(new Vector3(3.85f,2.61f+StationSeats.Stool,7.9f),0,0,true);
+            Sit(g,0);h.Tick(.01f);
+            h.Request(1,ClubAction.Practice);
+            Check(h.StoolsBusy && !h.Games[1].Playing,"stool reserved");
+            a.Other=null;host.Tick();h.Tick(.01f);
+            Check(!h.StoolsBusy,"seat released on disconnect");
+            h.Request(1,ClubAction.Practice);
+            Check(h.Games[1].Playing && !h.Free(0) && !h.Free(1),"players reserve stools");
+        }
+
+        private static void CheckPuckProjection()
+        {
+            var match=new ClubMatch(Table.Hockey);
+            match.Seats[0]=1; match.Seats[1]=2; match.Delay=0;
+            var ice=match.Ice;
+            var preview=new HockeyMotion();
+            ice.Puck=new(.82f,.24f);
+            ice.Velocity=new(4,.3f);
+            preview.Project(ice,.04f,false);
+            Check(preview.Velocity.x<0 && preview.Puck.x<.88f && ice.Puck.x==.82f,"preview wall bounce");
+            match.Tick(.04f);
+            Check(preview.Puck==ice.Puck && preview.Velocity==ice.Velocity,"same wall physics");
+            ice.Puck=new(0,-.98f); ice.Velocity=new(0,-3);
+            ice.Targets[0]=new(0,-1.10f);
+            preview.Project(ice,.03f,false);
+            Check(preview.Velocity.y>0 && ice.Handles[0].y==-1.27f,"preview moving striker");
+            match.Tick(.03f);
+            Check(preview.Puck==ice.Puck && preview.Handles[0]==ice.Handles[0],"same striker physics");
+            ice.Puck=Vector2.zero; ice.Velocity=Vector2.right;
+            preview.Project(ice,2,false);
+            Check(preview.Puck.x>.07f && preview.Puck.x<=.081f,"limited during packet loss");
+            ice.Puck=new(0,1.60f); ice.Velocity=new(0,4);
+            preview.Project(ice,.06f,false);
+            Check(preview.Puck.y==1.62f && ice.Puck.y==1.60f && match.Points[0]==0,"host confirms goal");
+        }
+
+        private static void WatchTable(int index)
+        {
+            var a=new Wire{LocalPeerId=1};
+            var b=new Wire{LocalPeerId=2,Other=a};
+            var c=new Wire{LocalPeerId=3,Other=a};
+            a.Guests.Add(2,b);
+            a.Guests.Add(3,c);
+            using var host=new ExpeditionLink(a,()=>1);
+            using var guest=new ExpeditionLink(b,()=>1);
+            using var observer=new ExpeditionLink(c,()=>1);
+            host.Tick(); host.Arrive(); host.Tick();
+            guest.Arrive(); guest.Tick(); observer.Arrive(); observer.Tick();
+            using var hc=new StationCrew(host,null);
+            using var gc=new StationCrew(guest,null);
+            using var h=new StationClub(host,hc);
+            using var g=new StationClub(guest,gc);
+            using var watch=new StationClub(observer,null);
+            Vector3 eye=index==0?new(0,2.61f,7):index==1?new(2.7f,2.61f,9):new(-3,2.61f,11);
+            gc.Visible(false);
+            gc.Tick(eye,0,0,true);
+            var remote=g.Games[index];
+            var table=h.Games[index];
+            var mirror=watch.Games[index];
+            h.Tick(.01f);
+            g.Request(index,ClubAction.Practice); h.Tick(.01f);
+            Check(remote.Seat(2)==0 && mirror.Seats[1]==ClubMatch.Bot && table.Playing,"direct practice "+index);
+            h.Request(index,ClubAction.Join);
+            Check(h.Active(1)==null,"occupied table");
+            g.Request(index,ClubAction.Leave); h.Tick(.01f);
+            h.Request(index,ClubAction.Join); h.Tick(.01f);
+            Check(remote.Waiting && mirror.Waiting && !table.Playing,"waiting "+index);
+            g.Request(index,ClubAction.Practice);
+            Check(table.Waiting,"only the owner may switch to AI");
+            g.Request(index,ClubAction.Join); h.Tick(.01f);
+            Check(mirror.Playing && mirror.Seat(3)<0,"spectator "+index);
+            if (index==0)
+            {
+                table.Delay=0; table.Points[1]=ClubMatch.Goals-1;
+                CheckPuckProjection();
+                table.Ice.Puck=new(0,-1.61f); table.Ice.Velocity=new(0,-2);
+                h.Tick(.02f);
+                Check(a.LastReliable && remote.Result==1 && mirror.Result==1 && mirror.Points[1]==ClubMatch.Goals,"guest wins");
+            }
+            else if (index==1)
+            {
+                h.Request(1,ClubAction.Move,new(16,25)); h.Tick(.01f);
+                Check(mirror.Turn==1 && mirror.Board.Cells[25]==1 && remote.Board.Cells[25]==1,"visible board");
+                Check(mirror.MoveFrom==16 && mirror.MoveTo==25,"visible move");
+            }
+            else
+            {
+                g.Request(2,ClubAction.TakeDart);
+                h.Request(2,ClubAction.Throw,new(0,.28f),.58f); h.Tick(.01f);
+                Check(!table.Drawing && table.Delay==0,"wrong player or missing pickup");
+                h.Request(2,ClubAction.TakeDart); h.Tick(.01f);
+                Check(a.LastReliable && remote.Drawing && mirror.Drawing,"visible pickup");
+                h.Request(2,ClubAction.Aim,new(.15f,-.12f),.32f);
+                h.Request(2,ClubAction.Throw,new(0,.28f),.58f); h.Tick(.01f);
+                Check(mirror.DartAim==new Vector2(0,.28f) && mirror.DartPower==.58f &&
+                    mirror.Delay>ClubMatch.Flight+ClubMatch.Recover && mirror.Throws==0,"visible windup");
+                for (int frame=0;frame<13;frame++) h.Tick(.08f);
+                Check(table.DrawTime==ClubMatch.Raise && table.Points[0]==0 && table.Delay>ClubMatch.Recover &&
+                    table.Delay<ClubMatch.Flight+ClubMatch.Recover,"no points before impact");
+                for (int frame=0;frame<14;frame++) h.Tick(.08f);
+                using var late=new StationClub(observer,null);
+                g.Request(2,ClubAction.TakeDart); h.Tick(.01f);
+                g.Request(2,ClubAction.Throw,Vector2.zero,.58f); h.Tick(.01f);
+                Check(mirror.Thrower==1 && mirror.Drawing && mirror.Throws==1,"guest throws");
+                for (int frame=0;frame<27;frame++) h.Tick(.08f);
+                var joined=late.Games[2];
+                Check(joined.HitMask==3 && joined.Hits[0]==table.Hits[0] && joined.Hits[1]==table.Hits[1] &&
+                    mirror.Points[1]==50 && remote.Points[0]==60,"late dart history");
+                h.Request(2,ClubAction.TakeDart); h.Tick(.01f);
+                h.Request(2,ClubAction.Throw,Vector2.zero,.58f); h.Tick(.01f);
+                Check(mirror.Drawing && mirror.Delay>0 && watch.PlaceOf(1)==DartPose.FirstPlace &&
+                    watch.PlaceOf(2)==DartPose.FirstPlace+1,"spectator stances");
+            }
+            g.Request(index,ClubAction.Leave); h.Tick(.01f);
+            Check(!remote.Playing && !mirror.Playing && h.Active(1)==null,"release seats "+index);
+            if (index==2)
+                Check(!mirror.Drawing && mirror.Delay==0 && mirror.HitMask==0 &&
+                    watch.PlaceOf(1)<0 && watch.PlaceOf(2)<0,"cancel pending throw on leave");
         }
 
         private static void Pair(int index)
@@ -944,11 +1105,12 @@ namespace LittlePlanet.PlanetSystem
             {
                 g.Request(0,ClubAction.Aim,new(.54f,-4));
                 m.Delay=0; h.Tick(.08f);
-                Check(m.Handles[1].x>0 && m.Handles[1].y>0,"guest striker");
+                Check(m.Ice.Handles[1].x>0 && m.Ice.Handles[1].y>0,"guest striker");
                 for (int goal=1;goal<=10;goal++)
                 {
-                    m.Delay=0; m.Puck=new(0,1.61f); m.Velocity=new(0,2);
+                    m.Delay=0; m.Ice.Puck=new(0,1.61f); m.Ice.Velocity=new(0,2);
                     h.Tick(.02f);
+                    Check(replica.Points[0]==goal && replica.Result==m.Result,"goal replication "+goal);
                     Check(m.Points[0]==goal && m.Result==(goal<10?-1:0),"goal "+goal);
                 }
             }
@@ -964,9 +1126,10 @@ namespace LittlePlanet.PlanetSystem
             {
                 for (int i=0;i<20;i++)
                 {
-                    m.Delay=0;
-                    (i%2==0?h:g).Request(2,ClubAction.Throw,i%2==0?new(0,.28f):Vector2.zero,.58f);
-                    h.Tick(.01f);
+                    var actor=i%2==0?h:g;
+                    actor.Request(2,ClubAction.TakeDart); h.Tick(.01f);
+                    actor.Request(2,ClubAction.Throw,i%2==0?new(0,.28f):Vector2.zero,.58f);
+                    for (int frame=0;frame<27;frame++) h.Tick(.08f);
                     Check(replica.Throws==i+1,"throw "+i);
                 }
                 Check(replica.Result==0 && replica.Points[0]==600 && replica.Points[1]==500,"darts result");

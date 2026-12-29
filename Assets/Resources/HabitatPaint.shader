@@ -149,6 +149,19 @@ Shader "LittlePlanet/Habitat" {
        }
      }
      if(type==8)return float4(finishFloor(v,c*lit,nv,grain,ao),1);
+     if(type==13) {
+       // Soft upholstery. Sample all three axes to avoid stripes on horizontal seats.
+       float3 cell=floor(p*380);
+       float nap=hash(cell.xy+cell.z*float2(.37,.81))-.5;
+       return float4((c*lit*(1+.082*nap)+.046*light+.029*pow(1-nv,3))*ao,1);
+     }
+     if(type==12) {
+       // Matte potting soil. Fade the fine grains on distant shelf plants.
+       float2 q=p.xz*310;
+       float grit=(hash(floor(q))-.5)*(1-smoothstep(.35,1.1,length(fwidth(q))));
+       float earth=.73+.54*cloud(p.xz*64)+.48*grit;
+       return float4((c*lit*earth+.042*light)*ao,1);
+     }
      if(type==3){
        float3 glass=c*(.263+.628*saturate(r.y))+cabin(r)*(.092+.45*saturate(r.y))*smoothstep(.027,.21,r.y);
        glass+=float3(.11,.226,.35)*pow(1-nv,3)+.77*pow(saturate(dot(r,key)),192);
@@ -204,7 +217,7 @@ Shader "LittlePlanet/Habitat" {
          ao*=1-.9*shadow(abs(q)-float2(.697,1.396),float2(.229,.249));
        }
        if(abs(p.y-2.052)<.01 && p.x< -9 && p.z>7.8 && p.z<9.55) {
-         float2 q=float2((frac((p.x+12.85)/2.75+.5)-.5)*2.75,p.z-8.69);
+         float2 q=float2((frac((p.x+12.85)/2.75+.5)-.5)*2.75,p.z-8.45);
          // Match Galley's three settings: two cups and fruit, one cup, fruit only.
          if (abs(p.x+12.85)>1.375)
            ao*=1-.84*shadow(q-float2(0,.133),float2(.301,.206));
@@ -216,8 +229,8 @@ Shader "LittlePlanet/Habitat" {
        if(abs(p.y-.19)<.014 && p.x>8.75)
          ao*=1-.78*shadow(p.xz-float2(10.15,2.31),float2(.375,.331));
        if(p.x>7 && p.z>8 && abs(p.y-1.87)<.023 && type==5) {
-         float row=(p.z-8.67)/.83;
-         float2 q=float2((frac((p.x-8.3)/3+.5)-.5)*3-.17*cos(3.14159*round(row)),.83*(row-round(row)));
+         float row=(p.z-9.54)/.654;
+         float2 q=float2((frac((p.x-8.3)/3+.5)-.5)*3-.17*cos(3.14159*round(row)),.654*(row-round(row)));
          ao*=(1-.83*shadow(q,float2(.354,.286)))*(.33+.46*cloud(p.xz*79)+grain*.38);
        }
      }

@@ -49,6 +49,8 @@ namespace LittlePlanet.PlanetSystem
         }
 
         private bool visible=true;
+        internal StationClub Club;
+        internal ClubView Pieces;
         internal void Visible(bool show)
         {
             visible=show;
@@ -85,6 +87,8 @@ namespace LittlePlanet.PlanetSystem
                 if (!suits.TryGetValue(pair.Key,out var suit))
                     suits[pair.Key]=suit=new SurfaceGear(root,false,true);
                 var p=pair.Value;
+                if (Club!=null && Pieces!=null &&
+                    suit.Furniture(Club.PlaceOf(pair.Key),p.style,Pieces,Time.unscaledDeltaTime)) continue;
                 var pose=new SurfacePose {up=Vector3.up,look=Quaternion.Euler(0,p.yaw,0)*Vector3.forward,crouch=p.crouch,style=p.style};
                 suit.Place(p.eye,pose,default);
             }
@@ -171,7 +175,9 @@ namespace LittlePlanet.PlanetSystem
                     if (id==0 || i==0 && id!=sender || staged.ContainsKey(id)) return false;
                     Vector3 p=new(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
                     float yaw=reader.ReadSingle(),crouch=reader.ReadByte()/255f;
-                    if (!StationView.WithinDeck(p) || !(p.y>=1.19f && p.y<=3.31f && Mathf.Abs(yaw)<=360)) return false;
+                    // A player can jump from the top of a backrest, then fall into the aisle.
+                    float ceiling=p.z>=4 ? 3.31f+StationSeats.Back : 3.31f;
+                    if (!StationView.WithinDeck(p) || !(p.y>=1.19f && p.y<=ceiling && Mathf.Abs(yaw)<=360)) return false;
                     staged[id]=new DeckPose{eye=p,yaw=yaw,crouch=crouch,style=SuitStyle.Read(reader)};
                 }
                 return reader.BaseStream.Position==packet.Length;

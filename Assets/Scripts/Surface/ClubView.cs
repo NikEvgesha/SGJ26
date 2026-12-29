@@ -6,7 +6,7 @@ using Object=UnityEngine.Object;
 namespace LittlePlanet.PlanetSystem
 {
     // Pieces are world geometry. All observers see the same table as the participants.
-    internal sealed class ClubView : IDisposable
+    internal sealed partial class ClubView : IDisposable
     {
         internal static readonly Vector3 Target=new(-3,2.78f,13.617f);
         internal static readonly Vector3 Ice=new(0,2.012f,9.35f);
@@ -14,9 +14,12 @@ namespace LittlePlanet.PlanetSystem
         private readonly Transform root,puck,shutter;
         private readonly Transform[] strikers=new Transform[2],men=new Transform[24],crowns=new Transform[24],marks=new Transform[64],darts=new Transform[20];
         private readonly Renderer[] checkers=new Renderer[24];
+        private readonly Renderer[,] lights=new Renderer[2,ClubMatch.Goals];
+        private readonly Transform[] wake=new Transform[6];
+        private Vector3 lastPuck;
+        private int red=-1,blue=-1;
         private readonly Dictionary<int,Material> paints=new();
-        private int lastThrows;
-        private float flying;
+        private uint drawnHits;
         private const int Coral=0xf64c27,Blue=0x2180e7,Golden=0xffad2b,Light=0xffefd3,Night=0x152842,Glow=0x50ffcb;
 
         private Material Paint(int color)
@@ -100,11 +103,24 @@ namespace LittlePlanet.PlanetSystem
             shutter.localPosition=new Vector3(-6.87f,2.25f,11.85f);
             puck=Disc(root,0,.075f,.044f,Night);
             Disc(puck,.618f,.39f,.25f,0x315989);
+            Disc(puck,.705f,.21f,.08f,Glow);
             puck.localPosition=PuckPosition(Vector2.zero);
+            for (int i=0;i<wake.Length;i++)
+            {
+                wake[i]=Disc(root,0,.044f,.003f,0x56badb);
+                wake[i].gameObject.SetActive(false);
+            }
             for (int i=0;i<2;i++)
             {
                 var t=strikers[i]=Group(root,"Striker");
                 int color=i==0?Coral:Blue;
+                float sign=i==0?-1:1;
+                for (int k=0;k<ClubMatch.Goals;k++)
+                {
+                    float z=sign*(1.43f-.142f*k);
+                    var lamp=Part(root,Ice+new Vector3(sign*.899f,.001f,z),new(.033f,.006f,.095f),Night);
+                    lights[i,k]=lamp.GetComponent<Renderer>();
+                }
                 Disc(t,.01f,.132f,.022f,Night);
                 Disc(t,.027f,.13f,.029f,color);
                 Disc(t,.044f,.113f,.009f,Light);
@@ -126,15 +142,8 @@ namespace LittlePlanet.PlanetSystem
                 t.localPosition=Square(i)+Vector3.up*.003f;
                 t.gameObject.SetActive(false);
             }
-            for (int i=0;i<20;i++)
-            {
-                var dart=darts[i]=Group(root,"Dart");
-                Part(dart,new(0,0,-.098f),new(.009f,.009f,.195f),Light);
-                Part(dart,new(0,0,-.064f),new(.016f,.016f,.071f),Night);
-                for(int j=0;j<2;j++)
-                    Part(dart,new(0,0,-.164f),new(.048f,.006f,.068f),i%2==0?Coral:Blue).localRotation=Quaternion.Euler(0,0,90*j+45);
-                dart.gameObject.SetActive(false);
-            }
+            for (int i=0;i<darts.Length;i++) darts[i]=MakeDart(i%2);
+            for (int i=0;i<2;i++) handDarts[i]=MakeDart(i);
         }
 
         internal static Vector3 Square(int i) => Board+new Vector3(i%8-3.5f,0,i/8-3.5f)*.145f;
@@ -152,17 +161,105 @@ namespace LittlePlanet.PlanetSystem
         }
         private uint boardVersion=uint.MaxValue;
         private int previous=-2;
+        private int moving=-1,mover=-1;
+        private float moveAge=1;
+        private readonly Transform[] guides=new Transform[4];
+        internal bool Moving => moveAge<.64f;
+
+        internal Vector3 Handle(int side) => strikers[side].localPosition+Vector3.up*.112f;
+        internal float HandTarget(int side,out Vector3 target)
+        {
+            target=Board;
+            if (!Moving || side!=mover || moving<0) return 0;
+            target=men[moving].localPosition+Vector3.up*.052f;
+            return Mathf.SmoothStep(0,1,Mathf.Min(moveAge/.19f,(.64f-moveAge)/.14f));
+        }
+
+        // A short magnetic grip extends on distant squares and deep returns.
+        // The shaft always ends at the rendered piece, not at the cursor.
+        internal void Grip(int index,Vector3 hand,Vector3 contact)
+        {
+            Vector3 diff=contact-hand;
+            float length=diff.magnitude;
+            if (length<.046f) return;
+            bool board=index<2;
+            var grip=guides[index];
+            if (grip==null)
+            {
+                grip=guides[index]=Group(root,"Magnetic grip");
+                int color=board?Golden:index==2?Coral:Blue;
+                Disc(grip,0,.011f,1,Light);
+                Disc(grip,0,board?.016f:.023f,1,color);
+                Disc(grip,0,.022f,.095f,Night);
+                Disc(grip,0,.025f,.016f,Glow);
+                Disc(grip,0,board?.024f:.038f,.021f,color);
+            }
+            grip.localPosition=hand;
+            grip.localRotation=Quaternion.FromToRotation(Vector3.up,diff);
+            float sleeve=Mathf.Min(length*.66f,board?.185f:.36f);
+            void Extend(Transform part,float span)
+            {
+                var scale=part.localScale;
+                scale.y=span*.5f;
+                part.localScale=scale;
+                part.localPosition=Vector3.up*scale.y;
+            }
+            Extend(grip.GetChild(0),length);
+            Extend(grip.GetChild(1),sleeve);
+            grip.GetChild(2).localPosition=Vector3.up*.013f;
+            grip.GetChild(3).localPosition=Vector3.up*sleeve;
+            grip.GetChild(4).localPosition=Vector3.up*length;
+            grip.gameObject.SetActive(true);
+        }
+
+        private void DrawHockey(ClubMatch game,HockeyMotion motion,float dt)
+        {
+            if (red!=game.Points[0] || blue!=game.Points[1])
+            {
+                red=game.Points[0]; blue=game.Points[1];
+                for (int k=0;k<ClubMatch.Goals;k++)
+                {
+                    lights[0,k].sharedMaterial=Paint(k<red?Coral:0x9baebd);
+                    lights[1,k].sharedMaterial=Paint(k<blue?Blue:0x9baebd);
+                }
+            }
+            for (int i=0;i<2;i++) strikers[i].localPosition=OnIce(motion.Handles[i]);
+            var spot=OnIce(motion.Puck)+Vector3.up*.004f;
+            puck.localPosition=PuckPosition(motion.Puck);
+            bool reset=!game.Playing || game.Delay>0 || (spot-lastPuck).sqrMagnitude>.6f;
+            lastPuck=spot;
+            float follow=1-Mathf.Exp(-45*dt);
+            for(int i=0;i<wake.Length;i++)
+            {
+                var dot=wake[i];
+                dot.localPosition=reset?spot:Vector3.Lerp(dot.localPosition,spot,follow);
+                float size=(1-i*.14f)*Mathf.Min(.09f,(lastPuck-dot.localPosition).magnitude);
+                dot.localScale=new Vector3(size,.0015f,size);
+                dot.gameObject.SetActive(size>.008f);
+                spot=dot.localPosition;
+            }
+        }
 
         internal void Draw(StationClub club,int selected,bool showingBoard,float dt)
         {
             var pos=shutter.localPosition;
             pos.y=Mathf.MoveTowards(pos.y,club.Open?4.62f:2.25f,dt*4.5f);
             shutter.localPosition=pos;
-            var h=club.Games[0];
-            for (int i=0;i<2;i++) strikers[i].localPosition=OnIce(h.Handles[i]);
-            puck.localPosition=PuckPosition(h.Puck);
+            DrawHockey(club.Games[0],club.VisibleIce,dt);
+            foreach (var guide in guides) if (guide!=null) guide.gameObject.SetActive(false);
             var game=club.Games[1];
             if (!showingBoard) selected=-2;
+            if (game.Version!=boardVersion)
+            {
+                moving=mover=-1;
+                moveAge=1;
+                if (boardVersion!=uint.MaxValue && (uint)game.MoveFrom<64 && (uint)game.MoveTo<64 &&
+                    game.Board.Cells[game.MoveTo]!=0)
+                {
+                    mover=(game.Board.Cells[game.MoveTo]-1)%2;
+                    moveAge=0;
+                }
+            }
             if (previous!=selected || game.Version!=boardVersion)
             {
                 previous=selected;
@@ -174,6 +271,7 @@ namespace LittlePlanet.PlanetSystem
                     int id=game.Board.Cells[i];
                     if (id==0 || (game.Board.Taken&(1UL<<i))!=0 || count>=24) continue;
                     men[count].localPosition=Square(i)+Vector3.up*(i==selected?.029f:-.004f);
+                    if (i==game.MoveTo) moving=count;
                     checkers[count].sharedMaterial=Paint(id%2==1?Light:Night);
                     men[count].gameObject.SetActive(true);
                     crowns[count].gameObject.SetActive(id>=3);
@@ -184,43 +282,22 @@ namespace LittlePlanet.PlanetSystem
                     foreach (var move in game.Board.Moves)
                         if (selected<0 || move.from==selected) marks[selected<0?move.from:move.to].gameObject.SetActive(true);
             }
-            var d=club.Games[2];
-            if (d.Throws!=lastThrows)
+            if (Moving && moving>=0)
             {
-                if (d.Throws<lastThrows) foreach (var dart in darts) dart.gameObject.SetActive(false);
-                lastThrows=d.Throws;
-                flying=0;
+                moveAge+=dt;
+                float t=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.19f,.50f,moveAge));
+                float lift=Mathf.Abs(game.MoveTo-game.MoveFrom)>9?.082f:.018f;
+                men[moving].localPosition=Vector3.Lerp(Square(game.MoveFrom),Square(game.MoveTo),t)
+                    +Vector3.up*(lift*Mathf.Sin(Mathf.PI*t)-.004f);
             }
-            if (lastThrows>0 && lastThrows<=20)
-            {
-                var dart=darts[lastThrows-1];
-                dart.gameObject.SetActive(true);
-                flying=Mathf.Min(1,flying+dt*3.3f);
-                Vector3 end=Target+new Vector3(d.Hit.x,d.Hit.y,DartDepth(d.Hit));
-                Vector3 start=Target+new Vector3(.21f,-.13f,-2.38f);
-                dart.localPosition=Vector3.Lerp(start,end,flying)+Vector3.up*(.7f*flying*(1-flying));
-                dart.localRotation=Quaternion.LookRotation(end-start+Vector3.up*(.7f*(1-2*flying)));
-            }
-        }
-
-        private Transform held;
-        internal void HoldDart(bool visible,int side)
-        {
-            if (visible && held==null)
-            {
-                held=Object.Instantiate(darts[side],root);
-                held.name="Held dart";
-                held.localPosition=Target+new Vector3(.218f,-.06f,-2.28f);
-                held.localRotation=Quaternion.Euler(-19,-38,0);
-                held.localScale=Vector3.one*.59f;
-            }
-            if (held!=null) held.gameObject.SetActive(visible);
+            DrawDarts(club.Games[2],dt);
         }
 
         internal bool CanPass => shutter.localPosition.y>4.21f;
         public void Dispose()
         {
             foreach (var m in paints.Values) Object.Destroy(m);
+            practicePlayer?.Dispose();
             Object.Destroy(checker);
             Object.Destroy(root.gameObject);
         }

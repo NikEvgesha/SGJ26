@@ -114,10 +114,8 @@ namespace LittlePlanet.PlanetSystem
             readings[2].text=Number(progress.Atmosphere)+" %";
             readings[3].text=Number(progress.BiomassKg)+" кг";
 
-            museumNote.text=link.Shift==0 ? "Музей после первой смены" : "Музей у спирали   ·   E у двери";
             // The greenhouse unlocks on dry maps too. Scanner and water still use HasWater.
             bool garden=progress.Melted>=IceOcean.UnlockFraction;
-            gardenNote.text=garden ? "Оранжерея наверху   ·   E у двери" : $"Оранжерея при {threshold} %";
             // Before the first sea show progress to its threshold. Afterwards
             // both meters describe the planet, including the locked poles.
             greenGauge.gameObject.SetActive(garden);

@@ -19,6 +19,7 @@ sun, led, neon, juice = 0x1ffb53f,0x160efff,0x1ff7297,0x1bdff45
 rubber, copper, bronze, leather, shell = 0x19232b,0x2df702e,0x2854d32,0x4ed5a14,0x2927665
 glass, window, ice, carpet, deck = 0x30a1a29,0x7072753,0x9cdefff,0x471335b,0x850959f
 gem, amber, bone, basalt, stitch = 0xb9a44ce,0x1ff7724,0xebbf86,0x34313c,0x4ffc068
+soil = 0xc855136
 draft=bool(os.getenv("HABITAT_DRAFT"))
 V=Vector
 tau=2*pi
@@ -228,7 +229,7 @@ mat.use_nodes=True
 nodes=mat.node_tree.nodes
 colors=nodes.new("ShaderNodeVertexColor")
 colors.layer_name='Paint'
-shader=nodes.get('Principled BSDF')
+shader=next(node for node in nodes if node.type=='BSDF_PRINCIPLED')
 mat.node_tree.links.new(colors.outputs[0],shader.inputs['Base Color'])
 mat.node_tree.links.new(colors.outputs[0],shader.inputs['Emission Color'])
 mat.node_tree.links.new(colors.outputs[1],shader.inputs['Emission Strength'])
@@ -263,12 +264,25 @@ def vine(x,y,z,L=1,phase=0):
         leaf(u,y-t,points[-1][2],phase+side*1.24,-.04,.16,.069,shade[i%4],.145)
     pipe(0x627621,points,.013,6)
 def plant(x,y,z,s=1,hot=False):
-    lathe(cream,x,y,z,[(a*s,b*s) for a,b in [(0,.22),(.04,.26),(.42,.33),(.51,.35),(.54,.31)]])
+    # Turn the lip back down inside the pot. The closing cap sits below the soil.
+    profile=[(0,.22),(.04,.26),(.42,.33),(.51,.35),(.54,.31),
+             (.54,.292),(.532,.282),(.445,.27),(.425,.266)]
+    lathe(cream,x,y,z,[(h*s,r*s) for h,r in profile])
     disc(teal,x,y+.046*s,z,.273*s,.068*s)
     disc(orange,x,y+.382*s,z,.335*s,.072*s)
     hoop(metal,x,y+.518*s,z,.334*s,.015*s,n=24)
-    disc(wood,x,y+.542*s,z,.304*s,.014)
-    foliage(x,y+.54*s,z,s,hot)
+    lathe(soil,x,y,z,[(h*s,r*s) for h,r in
+          [(.436,.28),(.454,.28),(.465,.214),(.474,.123),(.478,.05)]])
+    # Scatter a few half-buried clods without changing the ship's random sequence.
+    for i in range(13):
+        a=x+z+2.4*i
+        r=.083+.153*((i*7)%13)/12
+        size=(.009+.007*sin(3*a)**2)*s
+        lathe((0xc583626,0xca5724c,soil)[i%3],x+r*s*cos(a),y+(.484-.092*r)*s,z+r*s*sin(a),
+              [(-size,size),(.17*size,size),(.58*size,.52*size)],6,aspect=.77)
+    root=y+.462*s
+    foliage(x,root,z,s,hot)
+    return root
 def lamp(x,y,z,s=1):
     # The ceiling roses are clamped to the middle galley rib at z=9.04.
     crown=4.42+2.34*sqrt(1-((x+12.9)/7.09)**2)
@@ -305,57 +319,59 @@ def bell(x,y,z,a,s):
     oval(sun,p.x,p.y-.596*s,p.z,.296*s,.24*s,.297*s)
 def conservatory():
     glazing(13.033,3.862,13.954,12.534,3.734)
+    # Keep the rear edge, six plants and six emitters per bed. Shorter beds
+    # preserve the cross-aisle inside when the front windows move aft.
     for j,x in enumerate((8.3,11.3,14.3,17.3)):
         for y,w,h,col in [(1.18,1.4,.2,dark),(1.49,1.45,.59,cream),(1.53,1.473,.177,orange),(1.78,1.49,.115,metal),(1.84,1.35,.063,wood)]:
-            box(col,x,y,10.8,w,h,5.41,.32)
-        bar(x,1.46,8.075,.62,.088)
+            box(col,x,y,11.235,w,h,4.54,.32)
+        bar(x,1.46,8.945,.62,.088)
         for s in (-1,1):
             xx=x+s*.724
-            with orient(xx,0,10.8,-s*pi/2):
-                for u in (-1.65,0,1.65):
+            with orient(xx,0,11.235,-s*pi/2):
+                for u in (-1.4,0,1.4):
                     bar(u,1.49,-.025,.67,.081)
                     for i in (-1,1):bolt(u+i*.54,1.49,-.013,.027)
         # A recessed drip line above each long edge feeds six individual outlets.
         for side in (-1,1):
             u=x+side*.63
-            feed=[(u,1.905,8.57)] if j in (0,3) else [(u,1.805,8.424),(u,1.905,8.424)]
+            feed=[(u,1.905,9.44)] if j in (0,3) else [(u,1.805,9.294),(u,1.905,9.294)]
             pipe(copper,feed+[(u,1.905,13.12),(u,1.805,13.12)],.031,10)
             for end in (feed[0][2],13.12):disc(steel,u,1.862,end,.057,.065,n=10)
             for i in range(6):
-                z=8.57+.881*i
+                z=9.44+.704*i
                 disc(steel,u,1.86,z,.05,.144,n=10)
                 tube(metal,(u,1.912,z),(u-side*.122,1.912,z),.023,n=8)
         for i in range(6):
-            xx=x+.11*(-1)**i; z=8.67+i*.828
+            xx=x+.11*(-1)**i; z=9.54+i*.654
             if not (i==0 and j in (0,3)):
                 foliage(xx,1.86,z,.82+.228*((i+j)%3),(i+j)%4==0)
             if (i+2*j)%3==0:
                 angle=(.8,pi+.83,-.8,pi+.86)[j]
-                bell(x,1.85,z+.66*(i==0),angle,1.27+.1*(i%3))
+                bell(x,1.85,z+.51*(i==0),angle,1.27+.1*(i%3))
         for k in (-1,0,1):
-            dot(metal,x+.14*k,1.693,8.092,.035,.024,10)
-            dot((juice,led,sun)[k+1],x+.14*k,1.693,8.076,.019,.016,10)
+            dot(metal,x+.14*k,1.693,8.962,.035,.024,10)
+            dot((juice,led,sun)[k+1],x+.14*k,1.693,8.946,.019,.016,10)
     for x in (8.3,17.3):
-        panel(teal,x,2.495,8.44,1.26,1.64,.38,.162)
-        outline(cream,x,2.495,8.245,1.175,1.55,.157,.048)
+        panel(teal,x,2.495,9.31,1.26,1.64,.38,.162)
+        outline(cream,x,2.495,9.115,1.175,1.55,.157,.048)
         # Cylinders seat in a common header and feed the reservoir below.
-        for h in (2.181,2.947):box(steel,x,h,8.196,1.095,.096,.213,.044)
+        for h in (2.181,2.947):box(steel,x,h,9.066,1.095,.096,.213,.044)
         for k in (-1,0,1):
             xx=x+k*.322
-            disc(juice,xx,2.561,8.131,.112,.767)
+            disc(juice,xx,2.561,9.001,.112,.767)
             for h in (2.21,2.922):
-                disc(steel,xx,h,8.13,.134,.093)
-                hoop(metal,xx,h,8.13,.127,.018,n=16)
-            tube(copper,(xx,1.773,8.143),(xx,2.177,8.143),.029,n=9)
-            dot(brass,xx,1.983,8.119,.088,.064)
-            dot(cream,xx,1.983,8.074,.049,.039)
-            box(steel,xx+.015,2.012,8.048,.014,.052,.024)
-        panel(steel,x,3.156,8.239,.763,.164,.067,.037)
-        for i in range(8):box(juice if i<6 else teal,x-.308+.088*i,3.156,8.198,.065,.092,.023)
+                disc(steel,xx,h,9,.134,.093)
+                hoop(metal,xx,h,9,.127,.018,n=16)
+            tube(copper,(xx,1.773,9.013),(xx,2.177,9.013),.029,n=9)
+            dot(brass,xx,1.983,8.989,.088,.064)
+            dot(cream,xx,1.983,8.944,.049,.039)
+            box(steel,xx+.015,2.012,8.918,.014,.052,.024)
+        panel(steel,x,3.156,9.109,.763,.164,.067,.037)
+        for i in range(8):box(juice if i<6 else teal,x-.308+.088*i,3.156,9.068,.065,.092,.023)
         for s in (-1,1):
             u=x+s*.63
-            pipe(copper,[(x+s*.463,2.947,8.149),(u,2.947,8.149),(u,1.905,8.149),(u,1.905,8.57)],.031)
-            dot(metal,u,2.293,8.261,.065,.228,n=10)
+            pipe(copper,[(x+s*.463,2.947,9.019),(u,2.947,9.019),(u,1.905,9.019),(u,1.905,9.44)],.031)
+            dot(metal,u,2.293,9.131,.065,.228,n=10)
     group('Orchard')
 
 def glazing(x,y,z,w,h):
@@ -620,23 +636,67 @@ def stern():
             panel(led,0,0,-.092,1.276,.063,.018,.026)
         group('Seal'+str(k))
 
+garden_z=7.34
+def garden_window(a,b,z):
+    # Open sightline to the real plants, like the windows in the games room.
+    u=(a+b)*.5
+    w=b-a
+    lo,hi=1.913,4.48
+    mid=(lo+hi)*.5
+    h=hi-lo
+    clear=w-1.39
+    box(teal,u,(lo+.975)/2,z,w,lo-.975,.26)
+    box(teal,u,(hi+6.985)/2,z,w,6.985-hi,.26)
+    for s in (-1,1):
+        box(teal,u+s*(w+clear)/4,mid,z,(w-clear)/2,h,.26)
+        # Round the inner corners all the way through the bulkhead.
+        for t in (-1,1):
+            r=.41
+            cx=u+s*(clear/2-r); cy=mid+t*(h/2-r)
+            strip([[(cx+s*x,cy+t*y,z+d) for x,y,d in
+                    ((r*cos(v),r*sin(v),-.13),(r*cos(v),r*sin(v),.13),
+                     (r,r,.13),(r,r,-.13))] for v in seq(0,pi/2,14)],teal,False)
+        outline(cream,u,mid,z+s*.138,clear+.043,h+.043,.432,.087)
+        outline(bronze,u,mid,z+s*.151,clear-.117,h-.117,.354,.023)
+        vent(u+s*.94,1.478,z-.164,1.31,.259)
+    box(cream,u,lo,z,clear+.43,.135,.47,.062)
+    box(orange,u,4.862,z-.113,w,.18,.078)
+    bar(u,hi+.182,z-.132,clear*.59,.054)
+
+def garden_walk():
+    # Two inlaid stripes turn into the doorway. Flat to avoid catching boots.
+    for r,c,w in ((1.16,cream,.092),(1.04,orange,.046)):
+        def stripe(x,z,a):
+            return [(x+d*sin(a),h,z-d*cos(a)) for d,h in
+                    ((-w/2,1.081),(w/2,1.081),(w/2,1.087),(-w/2,1.087))]
+        strip([stripe(3.62,6.68-r,0)]+[stripe(11.69+r*sin(a),6.68-r*cos(a),a)
+              for a in seq(0,pi/2,25)]+[stripe(11.69+r,7.39,pi/2)],c,False)
+    for x in (4.22,4.63,8.83,9.24):
+        for s in (-1,1):
+            with orient(x,1.087,5.24+s*.103,.66*s):
+                box(brass,0,0,0,.308,.011,.081,.014)
+    # A projecting, double-sided enamel sign is readable from the stairs.
+    with orient(10.73,3.96,6.196,pi/2):
+        panel(cream,0,0,0,1.994,.644,.136,.161)
+        for s in (-1,1):
+            panel(teal,0,0,s*.071,1.90,.563,.049,.124)
+            box(steel,s*.724,.367,0,.071,.128,.079,.018)
+        box(bronze,.026,.467,0,2.12,.095,.098,.037)
+        panel(steel,-1.019,.255,0,.116,.652,.177,.043)
+        box(sun,0,-.315,0,1.622,.034,.094,.016)
+    # Frame a flowering pot against the stars at the blind end of the gallery.
+    with orient(19.848,0,5.746,pi/2):
+        glazing(0,2.844,0,2.21,2.3)
+    root=plant(18.812,1.08,5.658,1.369)
+    bell(18.812,root,5.658,pi+.19,.87)
+    bell(18.91,root,5.765,pi-.824,.583)
+
 def access_doors():
-    for title,x,y,z,w,h in [('Archive',-8.74,0,-2.47,2.65,3.08),('Garden',12.85,1.08,6.47,3.2,3.08)]:
+    for title,x,y,z,w,h in [('Archive',-8.74,0,-2.47,2.65,3.08),('Garden',12.85,1.08,garden_z,3.2,3.08)]:
         if title=='Garden':
+            garden_walk()
             for a,b in ((5.815,11.25),(14.45,19.96)):
-                box(teal,(a+b)/2,3.98,z,b-a,6.01,.26)
-                # Embossed seedling badges on the closed greenhouse partition.
-                for t in (.265,.735):
-                    u=a+t*(b-a)
-                    panel(sea,u,2.917,z-.135,1.65,3.156,.062,.283)
-                    vent(u,1.99,z-.168,1.284,.592,5)
-                    panel(cream,u,3.551,z-.177,1.023,1.241,.058,.186)
-                    for side in (-1,1):
-                        oval(green,u+.132*side,3.67,z-.216,.196,.347,.034,-side*.63)
-                    pipe(teal,[(u,3.21,z-.234),(u,3.62,z-.234)],.041)
-                    bar(u,4.268,z-.178,.94,.052)
-                box(cream,(a+b)/2,1.28,z-.147,b-a,.346,.165)
-                box(orange,(a+b)/2,4.862,z-.113,b-a,.233,.078)
+                garden_window(a,b,z)
             box(teal,x,5.896,z-.211,w,2.878,.113)
             portal(x,z,w,h,y,pocket=True)
         # Cassette behind the room name conceals both leaves when open.
@@ -720,7 +780,7 @@ def room():
         box(teal,s*13.48,3.73,4.12,13.2,7.46,.3)
         gallery_wall(s)
         with orient(s*19.848,0,0,s*pi/2):
-            upper=(9.98,6.12) if s>0 else (9.07,7.751)  # clear the greenhouse partition
+            upper=(10.415,5.25) if s>0 else (9.07,7.751)  # clear the greenhouse partition
             for z,w in ((-6.37,5.536),(.35,6.136),upper):
                 glazing(-z*s,2.389 if z<2 else 2.824,0,w,2.81)
         for z in (-9.59,-3.15,3.86,13.57):
@@ -1076,26 +1136,51 @@ def puffin():
     data.uv_layers.new(name='Retract').data.foreach_set('uv',travel[ids].ravel())
     return obj
 
+def cushion(c,x,y,z,w,h,d,r):
+    # Weld the six rounded faces so both crown and corners have continuous normals.
+    size=(w/2,h/2,d/2)
+    def samples(a):
+        return [f*(a-r)+t*r for f,t in [(-1,-1),(-1,-.66),(-1,-.31),(-1,0),
+                (-.5,0),(0,0),(.5,0),(1,0),(1,.31),(1,.66),(1,1)]]
+    axes=[samples(a) for a in size]
+    last=len(axes[0])-1
+    ids={};vs=[];fs=[]
+    def point(key):
+        if key not in ids:
+            p=V(tuple(axis[k] for axis,k in zip(axes,key)))
+            q=V(tuple(max(r-a,min(a-r,v)) for a,v in zip(size,p)))
+            u=q+(p-q).normalized()*r
+            ids[key]=len(vs)
+            vs.append((x+u.x,y+u.y,z+u.z))
+        return ids[key]
+    for side in range(3):
+        for k in (0,last):
+            for i in range(last):
+                for j in range(last):
+                    face=[]
+                    for a,b in [(i,j),(i+1,j),(i+1,j+1),(i,j+1)]:
+                        key=(k,a,b)
+                        face.append(point(key[side:]+key[:side]))
+                    fs.append(face)
+    mesh(vs,fs,0xd000000|(c&0xffffff),True)
+
 def sofa(x,y,z,w,c):
-    count=round(w/.62)
-    box(steel,x,y+.055,z,w-.19,.11,.881,.084)
-    box(dark,x,y+.202,z,w-.123,.314,1.018,.14)
-    box(bronze,x,y+.253,z,w+.021,.086,1.053,.155)
-    panel(c,x,y+.731,z+.41,w,1.12,.422,.21)
-    for i in range(count):
-        u=x+w*((i+.5)/count-.5)
-        ww=w/count
-        box(c,u,y+.416,z-.044,ww-.008,.269,1.009,.132)
-        panel(c,u,y+.889,z+.289,ww-.01,.892,.449,.216)
-        outline(0x4f6a276 if c==leather else 0x4ff89ab,u,y+.419,z-.551,ww-.084,.132,.061,.007)
-    for s in (-1,1):
-        box(c,x+(w*.5-.029)*s,y+.63,z,.249,.62,1.121,.122)
+    # A single upholstered shell with a recessed base and an inset bench cushion.
+    shade=0xb84513 if c==leather else 0x902551
+    box(steel,x,y+.066,z,w-.12,.132,.878,.11)
+    box(dark,x,y+.181,z,w+.026,.238,1.024,.117)
+    box(bronze,x,y+.222,z,w+.034,.041,1.036,.119)
+    cushion(shade,x,y+.299,z,w+.094,.141,1.072,.065)
+    cushion(c,x,y+.399,z-.155,w-.273,.202,.806,.096)
+    cushion(c,x,y+.688,z+.371,w+.107,.834,.458,.192)
+    for side in (-1,1):
+        cushion(c,x+side*(w/2-.038),y+.512,z-.074,.265,.516,.977,.123)
 def lounge():
     y=1.08
     # Two real openings into the neighbouring rooms. The left one stops before the WC.
     for s in (-1,1):
         x=s*5.75
-        z0=7.238;z1=11.37 if s<0 else 13.27
+        z0=7.238 if s<0 else garden_z+.31;z1=11.37 if s<0 else 13.27
         box(teal,x,1.716,10.25,.32,1.298,7.5)
         box(teal,x,4.369,10.25,.32,.388,7.5)
         for a,b in ((6.5,z0),(z1,14)):
@@ -1219,9 +1304,11 @@ def lounge():
     # Checkers
     x,z=3.85,9
     for i in (-1,1):
-        for j in (-1,1): box(dark,x+.47*i,1.466,z+.47*j,.11,.772,.11,.03)
-        box(leather,x,1.48,z+i*1.06,.92,.23,.59,.11)
-        box(steel,x,1.265,z+i*1.06,.78,.37,.52,.09)
+        # Recess the legs so the players' boots can pass them from the aisle.
+        for j in (-1,1): box(dark,x+.47*i,1.466,z+.248*j,.11,.772,.11,.03)
+        box(dark,x,1.14,z+i*1.10,.713,.12,.446,.096)
+        box(steel,x,1.286,z+i*1.10,.817,.25,.537,.126)
+        cushion(leather,x,1.449,z+i*1.10,.92,.212,.602,.104)
     box(wood,x,1.862,z,1.33,.12,1.33,.1)
     box(brass,x,1.922,z,1.188,.016,1.188,.02)
     for i in range(8):
@@ -1392,44 +1479,46 @@ def kitchen():
         box(steel,x,3.211,13.366,1.023,.136,.531,.036)
         bar(x,3.214,13.104,.863,.052)
         if not i%2:
-            plant(x,3.358,13.268,.583)
+            root=plant(x,3.358,13.268,.583)
             side=-1 if i==0 else 1
-            pipe(green,[(x,3.671,13.257),(x+.213*side,3.701,13.138),(x+.33*side,3.394,12.952)],.013)
+            pipe(green,[(x,root,13.268),(x,3.671,13.257),(x+.213*side,3.701,13.138),(x+.33*side,3.394,12.952)],.013)
             vine(x+.33*side,3.394,12.952,.374,i)
         else:
             for k in range(4):
                 disc((orange,steel,metal,teal)[k],x-.494+k*.308,3.536,13.224,.129,.355)
                 disc(bronze,x-.494+k*.308,3.736,13.224,.14,.046)
     for i,x in enumerate((-15.6,-12.85,-10.1)):
-        lamp(x,3.643,9.04,1.416)
+        lamp(x,3.643,8.80,1.416)
         sofa(x,1.08,9.854,2.481,leather)
-        disc(steel,x,1.55,8.69,.089,.94)
-        disc(steel,x,1.123,8.69,.439,.086)
-        disc(wood,x,1.995,8.69,.797,.085,n=52)
-        disc(cream,x,2.04,8.69,.779,.024,n=52)
-        # Tea for two by the window, a single coffee, then a shared fruit bowl.
-        for j in ((-1,1),(1,),())[i]:
-            u=x+.472*j
-            disc(bronze,u,2.057,8.655,.133,.011)
-            disc(stitch,u,2.065,8.655,.112,.006)
-            with orient(u,2.067,8.655,0 if j>0 else pi):
-                cup(0,0,0,cream if i else orange)
-        if i!=2:
-            with orient(x-.059,2.057,8.231,.21):
-                box(white,0,0,0,.472,.011,.229,.004)
-                for u in (-.199,-.174,.169,.198):box(orange,u,.006,0,.014,.003,.229)
-                tube(metal,(-.181,.021,.017),(.114,.021,.017),.017)
-                oval(metal,.127,.021,.017,.143,.032,.084)
-        if i!=1:
-            for j in (-1,1):
-                x1=x+.372*j
-                disc(metal,x1,2.135,9.097,.058,.167)
-                disc(cream if j>0 else teal,x1,2.192,9.097,.062,.08)
-                disc(metal,x1,2.24,9.097,.05,.024)
-            lathe(cream,x,2.052,8.823,[(0,.151),(.16,.341),(.172,.342),(.17,.294),(.03,.114)])
-            for k,c in enumerate((orange,lime,red,wine,brass)):
-                a=tau*k/5+i
-                oval(c,x+.176*cos(a),2.257+.004*(k%2),8.823+.176*sin(a),.195,.219,.199)
+        # Keep the cups, cutlery and table together when leaving elbow room.
+        with orient(0,0,-.24):
+            disc(steel,x,1.55,8.69,.089,.94)
+            disc(steel,x,1.123,8.69,.439,.086)
+            disc(wood,x,1.995,8.69,.797,.085,n=52)
+            disc(cream,x,2.04,8.69,.779,.024,n=52)
+            # Tea for two by the window, a single coffee, then a shared fruit bowl.
+            for j in ((-1,1),(1,),())[i]:
+                u=x+.472*j
+                disc(bronze,u,2.057,8.655,.133,.011)
+                disc(stitch,u,2.065,8.655,.112,.006)
+                with orient(u,2.067,8.655,0 if j>0 else pi):
+                    cup(0,0,0,cream if i else orange)
+            if i!=2:
+                with orient(x-.059,2.057,8.231,.21):
+                    box(white,0,0,0,.472,.011,.229,.004)
+                    for u in (-.199,-.174,.169,.198):box(orange,u,.006,0,.014,.003,.229)
+                    tube(metal,(-.181,.021,.017),(.114,.021,.017),.017)
+                    oval(metal,.127,.021,.017,.143,.032,.084)
+            if i!=1:
+                for j in (-1,1):
+                    x1=x+.372*j
+                    disc(metal,x1,2.135,9.097,.058,.167)
+                    disc(cream if j>0 else teal,x1,2.192,9.097,.062,.08)
+                    disc(metal,x1,2.24,9.097,.05,.024)
+                lathe(cream,x,2.052,8.823,[(0,.151),(.16,.341),(.172,.342),(.17,.294),(.03,.114)])
+                for k,c in enumerate((orange,lime,red,wine,brass)):
+                    a=tau*k/5+i
+                    oval(c,x+.176*cos(a),2.257+.004*(k%2),8.823+.176*sin(a),.195,.219,.199)
     plant(-18.17,1.08,12.91,1.35)
     group('Galley')
 
@@ -1801,8 +1890,8 @@ def workshop():
             box(orange,x,4.186,3.555,.879,.052,.502,.031)
             panel(cream,x,4.072,3.308,.288,.103,.037,.025)
         else:
-            plant(x,3.901,3.513,.795,i%3==0)
-            pipe(green,[(x,4.332,3.513),(x+.235,4.347,3.189),(x+.311,3.907,3.204)],.016)
+            root=plant(x,3.901,3.513,.795,i%3==0)
+            pipe(green,[(x,root,3.513),(x,4.332,3.513),(x+.235,4.347,3.189),(x+.311,3.907,3.204)],.016)
             vine(x+.311,3.907,3.204,.549+.301*(i%2),i)
     # The workshop sign sits on a standoff above the tools and spare thruster rack.
     box(steel,14.32,5.057,3.916,5.247,.82,.189,.082)
@@ -2010,7 +2099,8 @@ scene=bpy.context.scene
 scene.render.engine='CYCLES'
 scene.world=bpy.data.worlds.new('Daylight')
 scene.world.use_nodes=True
-scene.world.node_tree.nodes["Background"].inputs[0].default_value=(.7,.85,1,1)
+background=next(node for node in scene.world.node_tree.nodes if node.type=='BACKGROUND')
+background.inputs[0].default_value=(.7,.85,1,1)
 bpy.context.preferences.filepaths.save_version=0
 bpy.ops.object.select_all(action='DESELECT')
 for a in bpy.context.screen.areas:

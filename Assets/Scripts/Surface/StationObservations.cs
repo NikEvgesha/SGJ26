@@ -68,8 +68,8 @@ namespace LittlePlanet.PlanetSystem
             else
             {
                 // Frame the underside of the bell above the third irrigation bed.
-                eye=new Vector3(15.74f,2.68f,8.22f);
-                target=new Vector3(15.18f,4.15f,9.51f);
+                eye=new Vector3(15.74f,2.68f,8.924f);
+                target=new Vector3(15.18f,4.15f,10.21f);
                 fov=58;
                 title="Живой фонарь";
                 note="Загляните под лепестки. Там целая россыпь огоньков.";
