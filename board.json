@@ -309,7 +309,23 @@
       "updated": 1798465707645
     }
   ],
-  "sessions": [],
+  "sessions": [
+    {
+      "id": "T15",
+      "actor": "Евгеша",
+      "sid": "fec42a9e-fe0c-40da-b4b3-f034dcbf0e8a",
+      "agent": "Codex",
+      "resources": [
+        ".gitignore",
+        "Assets/Scripts/Editor/SurfaceSteamBuild.cs",
+        "Assets/Scripts/Surface/BugReports.cs",
+        "DocsForCodex/README.md",
+        "DocsForCodex/Tasks/015-bug-reports.md"
+      ],
+      "started": 1798567139907,
+      "until": 1798568039907
+    }
+  ],
   "events": [
     {
       "key": "9f19a184-129e-4a79-9432-ce4dadb04df4",
@@ -965,6 +981,15 @@
       "id": "T15",
       "sid": "6d0fb53c-6b66-46bb-964f-4545f95dd83e",
       "text": "Codex освободил · Assets/Scripts/Editor/SurfaceSteamBuild.cs, Assets/Scripts/Surface/BugReports.cs, Assets/Resources/BugReportEndpoint.txt, Assets/Resources/BugReportEndpoint.txt.meta, DocsForCodex/Tasks/015-bug-reports.md, DocsForCodex/README.md, .gitignore"
+    },
+    {
+      "key": "5f0a33b1-a2c9-46aa-a6df-2cf46dedcbf3",
+      "at": 1798567139907,
+      "actor": "Евгеша",
+      "action": "start",
+      "id": "T15",
+      "text": "Codex начал работу · .gitignore, Assets/Scripts/Editor/SurfaceSteamBuild.cs, Assets/Scripts/Surface/BugReports.cs, DocsForCodex/README.md, DocsForCodex/Tasks/015-bug-reports.md",
+      "sid": "fec42a9e-fe0c-40da-b4b3-f034dcbf0e8a"
     }
   ],
   "notes": [
